@@ -1,6 +1,6 @@
 # Full Java Deobfuscation
 
-> **正在开发中** — 版本 `0.1.0`。
+> **正在开发中** — 版本 `1.0`。
 
 一个强大的 Java 反混淆器。它不做混淆，而是还原被混淆的字节码。与普通反混淆器
 不同，它自带一个 **JVM 模拟器**，既执行字节码（Java 层）又建模 JDK 原生语义
@@ -27,7 +27,7 @@
 需要 JDK 8 或更高版本以及 Gradle。
 
 - `gradle build`（或 `gradlew build`）
-- 产物：`build/libs/full-java-deobfuscation-0.1.0.jar`
+- 产物：`build/libs/full-java-deobfuscation-1.0.jar`
 
 ## 许可证
 

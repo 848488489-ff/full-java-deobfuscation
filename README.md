@@ -1,6 +1,6 @@
 # Full Java Deobfuscation
 
-> **Under active development** — version `0.1.0`.
+> **Under active development** — version `1.0`.
 
 A powerful Java deobfuscator. It obfuscates nothing; it restores obfuscated
 bytecode. Unlike a typical deobfuscator it ships a **JVM simulator** that
@@ -29,7 +29,7 @@ is bilingual (English / Chinese).
 Requires JDK 8 or newer and Gradle.
 
 - `gradle build` (or `gradlew build`)
-- Output: `build/libs/full-java-deobfuscation-0.1.0.jar`
+- Output: `build/libs/full-java-deobfuscation-1.0.jar`
 
 ## License
 
