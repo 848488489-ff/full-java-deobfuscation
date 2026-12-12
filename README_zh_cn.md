@@ -1,34 +1,186 @@
-# Full Java Deobfuscation
+# Full Java Deobfuscation（全 Java 反混淆）
 
-> **正在开发中** — 版本 `1.0`。
+> 一个强大、**与混淆器无关**的 Java 字节码反混淆器。它不做任何混淆——它还原
+> 被混淆器（Zelix KlassMaster、JNIC、Allatori 及类似工具）打乱的**原始语义**。
 
-一个强大的 Java 反混淆器。它不做混淆，而是还原被混淆的字节码。与普通反混淆器
-不同，它自带一个 **JVM 模拟器**，既执行字节码（Java 层）又建模 JDK 原生语义
-（Native 层），因此能静态求值字符串/常量/参数解密方法，并还原控制流混淆。
-同时支持 CLI 与 Swing 图形界面，且为双语（中文 / 英文）。
+与只做改名还原的普通反混淆器不同，本工具自带一个**静态 JVM 解释器**（字节码
+模拟器），在分析阶段执行目标字节码并建模 JDK 原生语义。这使得它能**静态求值
+字符串 / 常量 / 参数解密方法**，并**还原控制流混淆**——即字符串混淆壳真正在做
+的两件事——跨越类与调用点完成，而无需运行程序。
 
-## 功能（开发中）
+它支持中英双语，同时提供 **CLI** 与 **Swing 图形界面**，**零外部运行时依赖**
+（仅 JDK 加上内置的 `full-asm` 库），面向 Java 8 字节码，并以 **Unlicense**
+贡献至公有领域。
 
-- JVM 模拟器：解释执行字节码，建模 Native / JNI 语义
-- 字符串、整数/长整型常量、方法参数解密
-- 控制流反混淆（不透明谓词、死代码消除）
-- 反射与异常混淆还原
-- 重命名还原（mapping + 启发式）
-- 混淆器检测与自动推荐 transformer
-- CLI 与 Swing GUI，`--lang chinese` 双语输出
+---
 
-## 依赖
+## 目录
 
-- [full-asm](https://github.com/848488489-ff/full-asm) —— 通过 Gradle 复合构建引入
-  （`includeBuild('../full-asm')`）
+- [为什么需要它](#为什么需要它)
+- [功能](#功能)
+- [工作原理](#工作原理)
+- [处理的混淆器](#处理的混淆器)
+- [用法](#用法)
+- [架构](#架构)
+- [构建](#构建)
+- [已知限制](#已知限制)
+- [许可证](#许可证)
+
+---
+
+## 为什么需要它
+
+真实世界的 Java 加固壳会加密字符串字面量并打乱控制流。普通反混淆器无法解密，
+因为解密密钥与算法**就在字节码里**——恢复明文的唯一可靠办法是**执行解密逻辑**。
+本工具正是这样做的：用内置 JVM 模拟器解释混淆器自身的解密例程，并把结果折叠回
+字节码。
+
+因为它的一切推导都来自字节码（而非一份硬编码的混淆器名单），所以**与混淆器
+无关**：对 Zelix KlassMaster、JNIC、Allatori，以及任何使用"在 `<clinit>` / 静态
+方法中解密、发布到 `static` 字段或 `ldc`"这种形态的加固壳都有效。
+
+## 功能
+
+**字符串与常量解密**
+
+- 全局**字符串折叠**：跨类折叠 `getstatic` → `ldc` 链，包括藏在 `<clinit>` 填充
+  的静态字段之后的字符串。
+- **调用点折叠**：解析参数为编译期常量的调用（如 Zelix 的 `i.a(int, int, int)`
+  解密器），并把结果替换到调用点。
+- **方法级解释**：用观察者解释整个解密方法，因此即便是带运行时局部变量参数的
+  调用点（Zelix 常见形态），只要方法结果可证为常量，也会被折叠。
+- 整型 / 长整型 / 双精度常量折叠、算术化简，以及
+  `new String(byte[], charset)` / `String(byte[])` 重建。
+
+**控制流反混淆**
+
+- 死代码消除与不可达分支剪枝。
+- 不透明谓词检测（条件可证为常量的分支）与分支折叠。
+- 修改代码上的栈映射（StackMap / frame）重新推导。
+
+**JVM 模拟**
+
+- 字节码解释器（`vm/Interpreter`），在分析阶段用抽象值执行**完整** Java 指令集。
+- **Native 层委派**：模拟器未建模的 JDK 方法（DES、`MessageDigest`、`Charset`、
+  `String` 构造器等）通过反射在真实 JVM 上调用，因此基于加密的解密器得以精确求值。
+- 异常感知：解释器的 `run`/`call` 捕获可抛出异常并返回 null 而非中断，因此敌意
+  或部分建模的代码不会让流水线崩溃。
+
+**输出**
+
+- CLI + Swing GUI，`--lang chinese` / `--lang en` 双语输出。
+- 可读入 jar、类目录、单个 `.class`，以及裸 ZIP 形态的 `.bin` 载荷（按 `PK`
+  魔数识别，与扩展名无关）——JNIC/Zelix 混合壳正是以这种形式发布类。
+- jar 中的非类资源按字节原样透传。
+
+## 工作原理
+
+1. **解析。** 每个 `.class` 由 `full-asm` 解析为 IR（`ClassNode`），保留常量池、
+   属性与字节码。
+2. **解释。** 流水线对 `<clinit>` 与静态解密方法运行模拟器，共享一个解释器与
+   每次运行一份调用缓存。
+3. **折叠。** 观察到的结果被折叠进 IR：`getstatic` 解密的字段变成 `ldc`；参数为
+   常量的调用变成其结果；被解释的解密器返回值内联到其调用点。
+4. **剪枝。** 移除死代码与可证不可达的分支，并重新推导栈映射。
+5. **写出。** IR 未改动处按字节精确重写；改动处纠正长度并重映射常量池索引。
+
+核心洞见：**解密例程只是字节码的一个函数**。运行它，明文就是解释的副作用——
+无需识别混淆器。
+
+## 处理的混淆器
+
+| 混淆器 | 字符串方案 | 工具支持 |
+|---|---|---|
+| **Zelix KlassMaster** | `StringEncryptor`：DES/CBC/PKCS5 + 带键 XOR 循环（`(x>>3\|x<<5)^char`，交替 `k1`/`k2`），主解密器 `i.a(int,int,int)`，索引 `= (a0^a2)^29133 & 0xFFFF` | 完整：全局折叠、调用点折叠、方法级解释 |
+| **JNIC** | Java 层字符串在运行时解密进 `static String` 字段 | Java 层字符串解密（foldStatics/foldCallSites） |
+| **Allatori** | BCEL 风格的 `DecryptorSimulator` | 泛型解释（与混淆器无关路径） |
+| 通用 / 未知 | 任何"在 `<clinit>`/静态方法解密、经 `static` 字段或 `ldc` 发布" | 结构化生效 |
+
+工具专注于各加固壳的 **Java 层**。
+
+## 用法
+
+### CLI
+
+```
+java -jar full-java-deobfuscation-<版本>.jar [选项] <输入> <输出>
+```
+
+| 参数 | 含义 |
+|---|---|
+| `<输入>` | 一个 `.jar`、一个 `.class` 文件、一个类目录，或 ZIP 形态的 `.bin`（按 `PK` 魔数自动识别） |
+| `<输出>` | 目标路径；jar→jar、目录→目录、class→class、`.bin`→`.bin` |
+| `--lang en` \| `--lang chinese` | 输出语言（默认：JVM 区域） |
+| `--transform <名称>` | 选择指定 transformer |
+| `--gui` | 启动 Swing 图形界面 |
+
+示例：
+
+```
+# 解密 Zelix 混淆 jar 的字符串，中文输出
+java -jar full-java-deobfuscation-1.0.jar --lang chinese app_obf.jar app_clean.jar
+
+# 单个类文件
+java -jar full-java-deobfuscation-1.0.jar Foo.class Foo_clean.class
+
+# 一个 JNIC/Zelix 混合 .bin 载荷
+java -jar full-java-deobfuscation-1.0.jar payload.bin payload_clean.bin
+```
+
+### GUI
+
+`java -jar full-java-deobfuscation-<版本>.jar --gui` 打开一个 Swing 窗口，提供相同
+流水线、输入/输出选择器与双语标签。
+
+## 架构
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│ com.fulljdeobf                                              │
+│  Main / Gui           CLI + Swing                           │
+│  Deobfuscator         流水线引擎（共享解释器、每次运行缓存） │
+│  transform/           StringDecryptor —— 全局折叠           │
+│   StringDecryptor       · foldStatics   （跨类）             │
+│                         · foldCallSites （常量参数）         │
+│                         · foldMethodCalls（解释观察者）      │
+│  vm/Interpreter       静态 JVM 解释器                        │
+│    · jvmDelegate      反射原生语义（DES 等）                 │
+│    · CallObserver     方法级结果观察                         │
+│  vm/ConstEval         调用点参数常量追踪                     │
+│  vm/Value             抽象值格                               │
+├─────────────────────────────────────────────────────────────┤
+│ com.fullasm  （内置，Unlicense）                             │
+│  ClassParser / ClassWriter / ClassNode —— 字节精确 IR        │
+└─────────────────────────────────────────────────────────────┘
+```
+
+`Deobfuscator` 持有一个 `Interpreter`（带 `callCache`），使所有 transformer 共享
+一次 JVM 模拟会话，并将其贯穿 `StringDecryptor`。
 
 ## 构建
 
-需要 JDK 8 或更高版本以及 Gradle。
+需要 **JDK 8 或更高**（以 `--release 8` 构建以保兼容）与 Gradle。`full-asm` 通过
+Gradle 复合构建引入（`includeBuild('../full-asm')`），因此它必须作为同级目录检出：
 
-- `gradle build`（或 `gradlew build`）
-- 产物：`build/libs/full-java-deobfuscation-1.0.jar`
+```
+git clone https://github.com/848488489-ff/full-asm.git ../full-asm
+gradle build
+```
+
+产物：`build/libs/full-java-deobfuscation-<版本>.jar` —— 一个**胖 jar**，内置
+`full-asm`（主类 `com.fulljdeobf.Main`），可直接 `java -jar` 运行。
+
+## 已知限制
+
+- **运行时局部参数调用点**：Zelix 的 `i.a(int,int,int)` 常以运行时局部变量调用
+  （`lload_1; l2i`），因此那些特定调用点无法*静态*折叠；改由方法级解释覆盖
+  `<clinit>` 驱动的情形。
+- **重复的 `RuntimeInvisibleTypeAnnotations`**：极少数类携带重复的该属性；它们被
+  原样保留并按原样重新写出。
+- 这是一个**静态**工具：它解密可证为常量的内容。真正依赖运行时输入的字符串会
+  （正确地）留在原位。
 
 ## 许可证
 
-[Unlicense](LICENSE) —— 已贡献至公有领域。
+[Unlicense](LICENSE) —— 贡献至公有领域。你可自由复制、修改、发布、使用、销售或
+分发，是否署名皆可。

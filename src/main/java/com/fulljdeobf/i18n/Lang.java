@@ -1,0 +1,71 @@
+package com.fulljdeobf.i18n;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Minimal bilingual (English / Chinese) message catalog. Keys are looked up
+ * in the selected language, falling back to English, then to the key itself.
+ */
+public final class Lang {
+
+    private static final Map<String, String[]> MSG = new HashMap<String, String[]>();
+
+    static {
+        // {English, Chinese}
+        MSG.put("app.title", new String[]{"Full Java Deobfuscation", "全 Java 反混淆"});
+        MSG.put("usage", new String[]{
+                "Usage: java -jar full-java-deobfuscation-<v>.jar [options] <input> <output>",
+                "用法：java -jar full-java-deobfuscation-<v>.jar [选项] <输入> <输出>"});
+        MSG.put("opt.lang", new String[]{"  --lang chinese|english   select output language (default: english)",
+                "  --lang chinese|english   选择输出语言（默认：english）"});
+        MSG.put("opt.gui", new String[]{"  --gui                    launch the Swing GUI",
+                "  --gui                    启动 Swing 图形界面"});
+        MSG.put("opt.transform", new String[]{"  --transform strings|flow  select transformers (default: all)",
+                "  --transform strings|flow  选择 transformer（默认：全部）"});
+        MSG.put("input.jar", new String[]{"input: ", "输入："});
+        MSG.put("input.dir", new String[]{"input directory: ", "输入目录："});
+        MSG.put("input.class", new String[]{"input class: ", "输入类："});
+        MSG.put("output.jar", new String[]{"output: ", "输出："});
+        MSG.put("parsed", new String[]{"parsed ", "已解析 "});
+        MSG.put("classes", new String[]{" classes", " 个类"});
+        MSG.put("string.rewrites", new String[]{"string/constant rewrites: ", "字符串/常量重写："});
+        MSG.put("sourcefile.applied", new String[]{"source-file attributes applied: ", "源文件属性已应用："});
+        MSG.put("done", new String[]{"done", "完成"});
+        MSG.put("no.input", new String[]{"no input given", "未提供输入"});
+        MSG.put("bad.input", new String[]{"input not found: ", "输入不存在："});
+        MSG.put("unsupported.input", new String[]{"unsupported input (expected .jar or directory): ",
+                "不支持的输入（应为 .jar 或目录）："});
+        MSG.put("gui.title", new String[]{"Full Java Deobfuscation", "全 Java 反混淆"});
+        MSG.put("gui.input", new String[]{"Input (jar/dir/class):", "输入（jar/目录/类）："});
+        MSG.put("gui.output", new String[]{"Output:", "输出："});
+        MSG.put("gui.go", new String[]{"Deobfuscate", "反混淆"});
+        MSG.put("gui.choose", new String[]{"Browse…", "浏览…"});
+        MSG.put("gui.progress", new String[]{"working…", "处理中…"});
+    }
+
+    private final boolean zh;
+
+    private Lang(boolean zh) {
+        this.zh = zh;
+    }
+
+    public static Lang detect(String langFlag) {
+        if (langFlag != null) {
+            return new Lang(langFlag.equalsIgnoreCase("chinese")
+                    || langFlag.equalsIgnoreCase("zh")
+                    || langFlag.equalsIgnoreCase("zh-cn"));
+        }
+        String l = Locale.getDefault().getLanguage();
+        return new Lang(l.equals("zh"));
+    }
+
+    public String t(String key) {
+        String[] p = MSG.get(key);
+        if (p == null) {
+            return key;
+        }
+        return zh ? p[1] : p[0];
+    }
+}

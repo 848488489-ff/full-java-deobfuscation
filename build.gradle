@@ -20,6 +20,9 @@ tasks.withType(JavaCompile).configureEach {
 
 jar {
     archiveBaseName = 'full-java-deobfuscation'
+    // Bundle full-asm (and any runtime deps) into a single executable fat jar.
+    from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     manifest {
         attributes 'Main-Class': 'com.fulljdeobf.Main',
                    'Implementation-Title': 'Full Java Deobfuscation',

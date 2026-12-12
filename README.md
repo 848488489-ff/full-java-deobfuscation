@@ -1,36 +1,214 @@
 # Full Java Deobfuscation
 
-> **Under active development** — version `1.0`.
+> A powerful, obfuscator-agnostic **Java bytecode deobfuscator**. It does not
+> obfuscate anything — it restores the *original* semantics of code that an
+> obfuscator (Zelix KlassMaster, JNIC, Allatori, and similar) has scrambled.
 
-A powerful Java deobfuscator. It obfuscates nothing; it restores obfuscated
-bytecode. Unlike a typical deobfuscator it ships a **JVM simulator** that
-executes bytecode (Java layer) and models JDK native semantics (native layer),
-so it can statically evaluate string/constant/parameter decryption methods and
-reverse control-flow obfuscation. It supports both a CLI and a Swing GUI and
-is bilingual (English / Chinese).
+Unlike a typical deobfuscator that only rewrites names, this tool ships a
+**static JVM interpreter** (a bytecode simulator) that executes the target
+bytecode at analysis time and models JDK native semantics. That lets it
+**statically evaluate string / constant / parameter decryption methods** and
+**reverse control-flow obfuscation** — the two things string-obfuscating
+packers actually do — across classes and call sites, without running the
+program.
 
-## Features (in progress)
+It is bilingual (English / Chinese), ships both a **CLI** and a **Swing GUI**,
+has **zero external runtime dependencies** (only the JDK plus the bundled
+`full-asm` library), targets Java 8 bytecode, and is released to the public
+domain under the **Unlicense**.
 
-- JVM simulator: interprets bytecode and models native / JNI semantics
-- String, integer/long constant, and method-parameter decryption
-- Control-flow deobfuscation (opaque predicates, dead code elimination)
-- Reflection and exception-obfuscation reversal
-- Rename restoration (mapping + heuristics)
-- Obfuscator detection and automatic transformer recommendation
-- CLI and Swing GUI, `--lang chinese` bilingual output
+---
 
-## Dependencies
+## Table of contents
 
-- [full-asm](https://github.com/848488489-ff/full-asm) — included via a Gradle
-  composite build (`includeBuild('../full-asm')`)
+- [Why this exists](#why-this-exists)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Obfuscators handled](#obfuscators-handled)
+- [Usage](#usage)
+- [Architecture](#architecture)
+- [Build](#build)
+- [Known limits](#known-limits)
+- [License](#license)
+
+---
+
+## Why this exists
+
+Real-world Java packers encrypt string literals and scramble control flow.
+A normal deobfuscator can't decrypt them, because the decryption key and the
+algorithm live in the bytecode itself — the *only* reliable way to recover the
+plaintext is to **execute the decryption logic**. That's what this tool does:
+it interprets the obfuscator's own decryption routines with a built-in JVM
+simulator and folds the results back into the bytecode.
+
+Because it derives everything from the bytecode (not from a hard-coded list of
+obfuscator names), it is **obfuscator-agnostic**: it works on Zelix KlassMaster,
+JNIC, Allatori, and any packer that uses the same shape of "decrypt in
+`<clinit>` / a static method, load into a `static` field or `ldc`".
+
+## Features
+
+**String & constant decryption**
+
+- Global **string folding**: decrypts `getstatic` → `ldc` chains across
+  classes, including strings hidden behind static fields populated in
+  `<clinit>`.
+- **Call-site folding**: resolves calls whose arguments are compile-time
+  constants (e.g. Zelix's `i.a(int, int, int)` decryptor) and replaces the
+  result at the call site.
+- **Method-level interpretation**: interprets a whole decryptor method with an
+  observer, so even call sites with runtime local-variable arguments (the
+  common Zelix shape) are folded when the method's outcome is provably
+  constant.
+- Integer / long / double constant folding, arithmetic simplification, and
+  `new String(byte[], charset)` / `String(byte[])` reconstruction.
+
+**Control-flow deobfuscation**
+
+- Dead-code elimination and unreachable-branch pruning.
+- Opaque-predicate detection (branches whose condition is provably constant)
+  with branch folding.
+- Stack-map / frame re-derivation on modified code.
+
+**JVM simulation**
+
+- A bytecode interpreter (`vm/Interpreter`) that executes the *entire* Java
+  instruction set at analysis time with abstract values.
+- **Native-layer delegation**: JDK methods the simulator doesn't model (DES,
+  `MessageDigest`, `Charset`, `String` builders, etc.) are invoked on the real
+  JVM reflectively, so crypto-based decryptors evaluate exactly.
+- Exception-aware: interpreter `run`/`call` capture throwables and return
+  null instead of aborting, so hostile or partially-modelled code doesn't
+  crash the pipeline.
+
+**Output**
+
+- CLI + Swing GUI, `--lang chinese` / `--lang en` bilingual output.
+- Reads jars, directories of classes, single `.class` files, and raw ZIP-like
+  `.bin` payloads (detected by `PK` magic regardless of extension) — the form
+  in which JNIC/Zelix hybrid packers ship their classes.
+- Non-class resources in a jar are copied through byte-for-byte.
+
+## How it works
+
+1. **Parse.** Every `.class` is parsed with `full-asm` into an IR
+   (`ClassNode`), preserving constant pool, attributes, and bytecode.
+2. **Interpret.** The pipeline runs the simulator over `<clinit>` and static
+   decryptor methods, sharing a single interpreter and a per-run call cache.
+3. **Fold.** The observed results are folded into the IR: `getstatic` of a
+   decrypted field becomes `ldc`; a call with constant arguments becomes its
+   result; an interpreted decryptor's return is inlined at its call sites.
+4. **Prune.** Dead code and provably-unreachable branches are removed and
+   stack maps are re-derived.
+5. **Write.** The IR is re-emitted byte-exactly where untouched; modified code
+   gets corrected lengths and re-mapped constant-pool indices.
+
+The core insight: **a decryption routine is just a function of the bytecode**.
+Run it, and the plaintext is a side effect of interpretation — no need to
+recognize the obfuscator.
+
+## Obfuscators handled
+
+| Obfuscator | String scheme | Tool support |
+|---|---|---|
+| **Zelix KlassMaster** | `StringEncryptor`: DES/CBC/PKCS5 + keyed-XOR loop (`(x>>3\|x<<5)^char`, alternating `k1`/`k2`), main decryptor `i.a(int,int,int)` with index `= (a0^a2)^29133 & 0xFFFF` | Full: global folding, call-site folding, method-level interpretation |
+| **JNIC** | Java-layer strings decrypted into `static String` fields at runtime | Java-layer string decryption (foldStatics/foldCallSites) |
+| **Allatori** | BCEL-style `DecryptorSimulator` | Generic interpretation (obfuscator-agnostic path) |
+| Generic / unknown | Any "decrypt in `<clinit>`/static method, publish via `static` field or `ldc`" | Works structurally |
+
+The tool deliberately focuses on the **Java layer** of each packer.
+
+## Usage
+
+### CLI
+
+```
+java -jar full-java-deobfuscation-<version>.jar [options] <input> <output>
+```
+
+| Argument | Meaning |
+|---|---|
+| `<input>` | A `.jar`, a directory of `.class` files, a single `.class`, or a ZIP-like `.bin` (auto-detected by `PK` magic) |
+| `<output>` | Target path; jar → jar, dir → dir, class → class, `.bin` → `.bin` |
+| `--lang en` \| `--lang chinese` | Output language (default: JVM locale) |
+| `--transform <name>` | Select a specific transformer |
+| `--gui` | Launch the Swing GUI |
+
+Examples:
+
+```
+# Decrypt strings in a Zelix-obfuscated jar, Chinese output
+java -jar full-java-deobfuscation-1.0.jar --lang chinese app_obf.jar app_clean.jar
+
+# A single class file
+java -jar full-java-deobfuscation-1.0.jar Foo.class Foo_clean.class
+
+# A JNIC/Zelix hybrid .bin payload
+java -jar full-java-deobfuscation-1.0.jar payload.bin payload_clean.bin
+```
+
+### GUI
+
+`java -jar full-java-deobfuscation-<version>.jar --gui` opens a Swing window
+with the same pipeline, an input/output picker, and bilingual labels.
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│ com.fulljdeobf                                              │
+│  Main / Gui           CLI + Swing                           │
+│  Deobfuscator         pipeline engine (shared interpreter,  │
+│                       per-run call cache)                   │
+│  transform/           StringDecryptor — global folding      │
+│   StringDecryptor       · foldStatics  (cross-class)        │
+│                         · foldCallSites (constant args)     │
+│                         · foldMethodCalls (interp observer) │
+│  vm/Interpreter       static JVM interpreter                │
+│    · jvmDelegate      reflective native semantics (DES etc.)│
+│    · CallObserver     method-level result observation       │
+│  vm/ConstEval         call-site argument constant tracking  │
+│  vm/Value             abstract value lattice                │
+├─────────────────────────────────────────────────────────────┤
+│ com.fullasm  (bundled, Unlicense)                           │
+│  ClassParser / ClassWriter / ClassNode — byte-exact IR      │
+└─────────────────────────────────────────────────────────────┘
+```
+
+`Deobfuscator` holds a single `Interpreter` (with a `callCache`) so all
+transforms share one JVM-simulation session, and threads it through
+`StringDecryptor`.
 
 ## Build
 
-Requires JDK 8 or newer and Gradle.
+Requires **JDK 8 or newer** (built with `--release 8` for compatibility) and
+Gradle. `full-asm` is pulled via a Gradle composite build
+(`includeBuild('../full-asm')`), so it must be checked out as a sibling
+directory:
 
-- `gradle build` (or `gradlew build`)
-- Output: `build/libs/full-java-deobfuscation-1.0.jar`
+```
+git clone https://github.com/848488489-ff/full-asm.git ../full-asm
+gradle build
+```
+
+Output: `build/libs/full-java-deobfuscation-<version>.jar` — a **fat jar** that
+bundles `full-asm` (main class `com.fulljdeobf.Main`), runnable directly with
+`java -jar`.
+
+## Known limits
+
+- **Runtime-local-argument call sites**: Zelix's `i.a(int,int,int)` is often
+  called with runtime locals (`lload_1; l2i`), so those specific call sites
+  cannot fold *statically*; method-level interpretation covers the
+  `<clinit>`-driven cases instead.
+- **Duplicate `RuntimeInvisibleTypeAnnotations`**: a tiny number of classes
+  carry duplicate such attributes; they are preserved verbatim and re-emitted
+  as-is.
+- It is a **static** tool: it decrypts what is provably constant. Strings that
+  genuinely depend on runtime input are left in place (correctly).
 
 ## License
 
-[Unlicense](LICENSE) — released into the public domain.
+[Unlicense](LICENSE) — released into the public domain. You may copy, modify,
+publish, use, sell, or distribute it freely, with or without attribution.
