@@ -1,0 +1,28 @@
+plugins {
+    id 'java'
+}
+
+group = 'com.fulljdeobf'
+// version comes from gradle.properties (version=0.1.0)
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'com.fullasm:full-asm'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 8
+    options.encoding = 'UTF-8'
+}
+
+jar {
+    archiveBaseName = 'full-java-deobfuscation'
+    manifest {
+        attributes 'Main-Class': 'com.fulljdeobf.Main',
+                   'Implementation-Title': 'Full Java Deobfuscation',
+                   'Implementation-Version': project.version
+    }
+}
