@@ -8,6 +8,7 @@ import com.fulljdeobf.i18n.Lang;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -35,39 +36,60 @@ import java.util.zip.ZipOutputStream;
 /**
  * A small Swing GUI front-end for the deobfuscator. Runs the pipeline on a
  * background worker so the UI stays responsive; progress is shown in a
- * text area.
+ * text area. A language selector (Auto / Chinese / English) switches the UI
+ * language at runtime; file pickers use the OS-native dialog.
  */
 public final class Gui {
 
     private Gui() {
     }
 
-    public static void launch(final Lang L) {
-        final JFrame frame = new JFrame(L.t("gui.title"));
+    public static void launch(final Lang lang0) {
+        final Lang[] cur = {lang0}; // mutable holder for runtime language switching
+        final JFrame frame = new JFrame(cur[0].t("gui.title"));
         JPanel main = new JPanel(new BorderLayout(8, 8));
         main.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
-        JPanel top = new JPanel(new GridLayout(2, 1, 4, 4));
+        // ---- input / output rows ----
+        final JLabel inLabel = new JLabel(cur[0].t("gui.input"));
+        final JLabel outLabel = new JLabel(cur[0].t("gui.output"));
         final JTextField input = new JTextField();
         final JTextField output = new JTextField();
+        final JButton inBrowse = new JButton(cur[0].t("gui.choose"));
+        final JButton outBrowse = new JButton(cur[0].t("gui.choose"));
         JPanel inRow = new JPanel(new BorderLayout(4, 0));
-        inRow.add(new JLabel(L.t("gui.input")), BorderLayout.WEST);
+        inRow.add(inLabel, BorderLayout.WEST);
         inRow.add(input, BorderLayout.CENTER);
-        JButton inBrowse = new JButton(L.t("gui.choose"));
         inRow.add(inBrowse, BorderLayout.EAST);
         JPanel outRow = new JPanel(new BorderLayout(4, 0));
-        outRow.add(new JLabel(L.t("gui.output")), BorderLayout.WEST);
+        outRow.add(outLabel, BorderLayout.WEST);
         outRow.add(output, BorderLayout.CENTER);
-        JButton outBrowse = new JButton(L.t("gui.choose"));
         outRow.add(outBrowse, BorderLayout.EAST);
+        JPanel top = new JPanel(new GridLayout(2, 1, 4, 4));
         top.add(inRow);
         top.add(outRow);
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        JButton go = new JButton(L.t("gui.go"));
+        // ---- language selector (Auto / Chinese / English, switchable at runtime) ----
+        final JLabel langLabel = new JLabel(cur[0].t("gui.lang"));
+        final JComboBox<String> langBox = new JComboBox<String>(
+                new String[]{"Auto (system)", "中文", "English"});
+        int idx = 0;
+        if (cur[0].mode() == Lang.Mode.ZH) {
+            idx = 1;
+        } else if (cur[0].mode() == Lang.Mode.EN) {
+            idx = 2;
+        }
+        langBox.setSelectedIndex(idx);
+        JPanel langRow = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        langRow.add(langLabel);
+        langRow.add(langBox);
+
+        // ---- actions ----
+        final JButton go = new JButton(cur[0].t("gui.go"));
         final JProgressBar bar = new JProgressBar();
         bar.setIndeterminate(true);
         bar.setVisible(false);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
         actions.add(go);
         actions.add(bar);
 
@@ -76,12 +98,26 @@ public final class Gui {
         log.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 12));
         JScrollPane scroll = new JScrollPane(log);
 
-        main.add(top, BorderLayout.NORTH);
-        main.add(actions, BorderLayout.CENTER);
-        main.add(scroll, BorderLayout.SOUTH);
+        // Re-apply the current language to every visible widget.
+        final Runnable applyLang = new Runnable() {
+            public void run() {
+                frame.setTitle(cur[0].t("gui.title"));
+                inLabel.setText(cur[0].t("gui.input"));
+                outLabel.setText(cur[0].t("gui.output"));
+                inBrowse.setText(cur[0].t("gui.choose"));
+                outBrowse.setText(cur[0].t("gui.choose"));
+                go.setText(cur[0].t("gui.go"));
+                langLabel.setText(cur[0].t("gui.lang"));
+            }
+        };
+        langBox.addActionListener(e -> {
+            int i = langBox.getSelectedIndex();
+            cur[0] = Lang.detect(i == 1 ? "chinese" : (i == 2 ? "en" : "auto"));
+            applyLang.run();
+        });
 
-        inBrowse.addActionListener(e -> choose(input, false, L.t("gui.input")));
-        outBrowse.addActionListener(e -> choose(output, true, L.t("gui.output")));
+        inBrowse.addActionListener(e -> choose(input, false, cur[0].t("gui.input")));
+        outBrowse.addActionListener(e -> choose(output, true, cur[0].t("gui.output")));
         go.addActionListener(e -> {
             String in = input.getText().trim();
             String out = output.getText().trim();
@@ -90,7 +126,7 @@ public final class Gui {
             }
             go.setEnabled(false);
             bar.setVisible(true);
-            log.append(L.t("gui.progress") + "\n");
+            log.append(cur[0].t("gui.progress") + "\n");
             new SwingWorker<Void, Void>() {
                 @Override
                 protected Void doInBackground() throws Exception {
@@ -102,10 +138,11 @@ public final class Gui {
                     } else {
                         readJar(f, classes, resources);
                     }
-                    log.append(L.t("parsed") + classes.size() + L.t("classes") + "\n");
+                    log.append(cur[0].t("parsed") + classes.size() + cur[0].t("classes") + "\n");
                     Deobfuscator d = new Deobfuscator(classes);
                     d.run();
-                    log.append(L.t("string.rewrites") + d.stringRewrites + "\n");
+                    log.append(cur[0].t("string.rewrites") + d.stringRewrites + "\n");
+                    log.append(cur[0].t("sourcefile.applied") + d.sourceFileApplied + "\n");
                     File of = new File(out);
                     if (f.isDirectory() || out.endsWith(".class")) {
                         for (Map.Entry<String, ClassNode> e : classes.entrySet()) {
@@ -128,8 +165,8 @@ public final class Gui {
                             }
                         }
                     }
-                    log.append(L.t("output.jar") + of.getAbsolutePath() + "\n");
-                    log.append(L.t("done") + "\n");
+                    log.append(cur[0].t("output.jar") + of.getAbsolutePath() + "\n");
+                    log.append(cur[0].t("done") + "\n");
                     return null;
                 }
 
@@ -141,8 +178,16 @@ public final class Gui {
             }.execute();
         });
 
+        JPanel middle = new JPanel(new BorderLayout(0, 4));
+        middle.add(langRow, BorderLayout.NORTH);
+        middle.add(actions, BorderLayout.CENTER);
+
+        main.add(top, BorderLayout.NORTH);
+        main.add(middle, BorderLayout.CENTER);
+        main.add(scroll, BorderLayout.SOUTH);
+
         frame.setContentPane(main);
-        frame.setSize(680, 460);
+        frame.setSize(680, 500);
         frame.setLocationRelativeTo(null);
         frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
         frame.setVisible(true);

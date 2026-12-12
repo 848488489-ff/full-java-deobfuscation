@@ -5,10 +5,26 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Minimal bilingual (English / Chinese) message catalog. Keys are looked up
- * in the selected language, falling back to English, then to the key itself.
+ * Minimal bilingual (English / Chinese) message catalog.
+ *
+ * <p>Three modes, matching the convention used by the sibling
+ * {@code mcpack-deobfuscator} project: {@link Mode#AUTO} resolves from the
+ * system default locale (Chinese locale → Chinese, otherwise English),
+ * {@link Mode#EN} forces English, {@link Mode#ZH} forces Chinese. {@code AUTO}
+ * is the default. Messages are resolved on every call so the running UI can be
+ * switched at runtime.
  */
 public final class Lang {
+
+    /** Language mode. */
+    public enum Mode {
+        /** Follow the system default locale (Chinese → Chinese, else English). */
+        AUTO,
+        /** Force English. */
+        EN,
+        /** Force Chinese. */
+        ZH;
+    }
 
     private static final Map<String, String[]> MSG = new HashMap<String, String[]>();
 
@@ -18,8 +34,8 @@ public final class Lang {
         MSG.put("usage", new String[]{
                 "Usage: java -jar full-java-deobfuscation-<v>.jar [options] <input> <output>",
                 "用法：java -jar full-java-deobfuscation-<v>.jar [选项] <输入> <输出>"});
-        MSG.put("opt.lang", new String[]{"  --lang chinese|english   select output language (default: english)",
-                "  --lang chinese|english   选择输出语言（默认：english）"});
+        MSG.put("opt.lang", new String[]{"  --lang auto|chinese|english  select output language (default: auto)",
+                "  --lang auto|chinese|english  选择输出语言（默认：auto）"});
         MSG.put("opt.gui", new String[]{"  --gui                    launch the Swing GUI",
                 "  --gui                    启动 Swing 图形界面"});
         MSG.put("opt.transform", new String[]{"  --transform strings|flow  select transformers (default: all)",
@@ -40,25 +56,52 @@ public final class Lang {
         MSG.put("gui.title", new String[]{"Full Java Deobfuscation", "全 Java 反混淆"});
         MSG.put("gui.input", new String[]{"Input (jar/dir/class):", "输入（jar/目录/类）："});
         MSG.put("gui.output", new String[]{"Output:", "输出："});
+        MSG.put("gui.lang", new String[]{"Language:", "语言："});
         MSG.put("gui.go", new String[]{"Deobfuscate", "反混淆"});
         MSG.put("gui.choose", new String[]{"Browse…", "浏览…"});
         MSG.put("gui.progress", new String[]{"working…", "处理中…"});
     }
 
-    private final boolean zh;
+    private final Mode mode;
 
-    private Lang(boolean zh) {
-        this.zh = zh;
+    private Lang(Mode mode) {
+        this.mode = mode;
     }
 
+    /** Build a Lang from a CLI/GUI flag. {@code null}, "auto", or unknown → AUTO. */
     public static Lang detect(String langFlag) {
-        if (langFlag != null) {
-            return new Lang(langFlag.equalsIgnoreCase("chinese")
-                    || langFlag.equalsIgnoreCase("zh")
-                    || langFlag.equalsIgnoreCase("zh-cn"));
+        if (langFlag == null) {
+            return new Lang(Mode.AUTO);
         }
-        String l = Locale.getDefault().getLanguage();
-        return new Lang(l.equals("zh"));
+        if (langFlag.equalsIgnoreCase("chinese")
+                || langFlag.equalsIgnoreCase("zh")
+                || langFlag.equalsIgnoreCase("zh-cn")) {
+            return new Lang(Mode.ZH);
+        }
+        if (langFlag.equalsIgnoreCase("english")
+                || langFlag.equalsIgnoreCase("en")) {
+            return new Lang(Mode.EN);
+        }
+        return new Lang(Mode.AUTO);
+    }
+
+    /** The raw mode (may be AUTO). */
+    public Mode mode() {
+        return mode;
+    }
+
+    /** Resolve AUTO against the system default locale into a concrete mode. */
+    public Mode resolved() {
+        if (mode == Mode.AUTO) {
+            String l = Locale.getDefault().getLanguage();
+            return (l != null && l.toLowerCase(Locale.ROOT).startsWith("zh"))
+                    ? Mode.ZH : Mode.EN;
+        }
+        return mode;
+    }
+
+    public boolean zh() {
+        return resolved() == Mode.ZH;
     }
 
     public String t(String key) {
@@ -66,6 +109,6 @@ public final class Lang {
         if (p == null) {
             return key;
         }
-        return zh ? p[1] : p[0];
+        return zh() ? p[1] : p[0];
     }
 }
