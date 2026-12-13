@@ -20,9 +20,10 @@
 字符串 / 常量 / 参数解密方法**，并**还原控制流混淆**——即字符串混淆壳真正在做
 的两件事——跨越类与调用点完成，而无需运行程序。
 
-它支持中英双语，同时提供 **CLI** 与 **Compose Desktop 图形界面**，**零外部运行时依赖**
-（仅 JDK 加上内置的 `full-asm` 库），面向 Java 8 字节码，并以 **Unlicense**
-贡献至公有领域。
+它支持中英双语，提供**单个 fat jar**，同时运行 **CLI** 与 **Compose Desktop
+图形界面**（`--gui`），并且**默认用真 ASM 库**做最终字节码写回——ASM 从外部加载
+（不内置，jar 保持小巧），找不到时静默回退内置重写器。它**无强制运行时依赖**
+（JDK 加上内置的 `full-asm`），面向 Java 8 字节码，并以 **Unlicense** 贡献至公有领域。
 
 ---
 
@@ -86,6 +87,14 @@
   `getstatic` 变成 `ldc`。
 - 默认关闭；它会执行不可信的类初始化器，请只对可信输入启用。
 
+**真 ASM 写回（默认，外部）**
+
+- 最终字节码用**真 ObjectWeb ASM 库**（`ClassReader` → `ClassWriter`）重写，
+  它比内置重写器更经实战检验，因此产物为标准、稳定的形态。
+- ASM **不内置**（否则 jar 体积翻三倍）：从外部 jar 加载——`--asm-lib <路径>`、
+  `ASM_LIB` 环境变量、classpath 或当前目录的 `asm-*.jar`、或工具箱副本。找不到时
+  静默回退内置重写器。
+
 **类名还原（可选开启）**
 
 - 当混淆器把类改名为无意义名称（`a`、`b`、……或 Zelix 的 `1il1il1lillli1` 风格）
@@ -143,6 +152,7 @@ java -jar full-java-deobfuscation-<版本>.jar [选项] <输入> <输出>
 | `--lang en` \| `--lang chinese` | 输出语言（默认：JVM 区域） |
 | `--sourcefile-classes` | 从 `SourceFile` 还原类名（可选开启，默认关闭） |
 | `--dynamic` | 动态捕获静态值（可选开启，有风险，默认关闭） |
+| `--asm-lib <路径>` | 从 `<路径>` 使用真 ASM 库（默认：外部定位，不内置） |
 | `--transform <名称>` | 选择指定 transformer |
 | `--gui` | 启动 Compose Desktop 图形界面 |
 
@@ -150,33 +160,33 @@ java -jar full-java-deobfuscation-<版本>.jar [选项] <输入> <输出>
 
 ```
 # 解密 Zelix 混淆 jar 的字符串，中文输出
-java -jar full-java-deobfuscation-1.1.jar --lang chinese app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.jar --lang chinese app_obf.jar app_clean.jar
 
 # 单个类文件
-java -jar full-java-deobfuscation-1.1.jar Foo.class Foo_clean.class
+java -jar full-java-deobfuscation-1.2.jar Foo.class Foo_clean.class
 
 # 一个 JNIC/Zelix 混合 .bin 载荷
-java -jar full-java-deobfuscation-1.1.jar payload.bin payload_clean.bin
+java -jar full-java-deobfuscation-1.2.jar payload.bin payload_clean.bin
 
 # 同时从 SourceFile 还原类名（可选开启）
-java -jar full-java-deobfuscation-1.1.jar --sourcefile-classes app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.jar --sourcefile-classes app_obf.jar app_clean.jar
 
 # 同时动态捕获静态值（有风险：运行目标的 <clinit>）
-java -jar full-java-deobfuscation-1.1.jar --dynamic app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.jar --dynamic app_obf.jar app_clean.jar
 ```
 
 ### GUI
 
-`java -jar full-java-deobfuscation-gui-<版本>.jar` 打开一个 Compose Desktop
-窗口，提供相同流水线、输入/输出选择器、语言选择器、"从 SourceFile 还原类名"
-与"动态捕获静态值"两个可选复选框、状态栏与双语标签。
+`java -jar full-java-deobfuscation-<版本>.jar --gui` 从**单个 fat jar**（CLI + GUI
+合一）打开同一个 Compose Desktop 窗口：输入/输出选择器、语言选择器、
+"从 SourceFile 还原类名"与"动态捕获静态值"两个可选复选框、状态栏与双语标签。
 
 ## 架构
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │ com.fulljdeobf                                              │
-│  Main / Gui           CLI + Swing                           │
+│  Main / Entry         CLI + Compose GUI (merged jar)         │
 │  Deobfuscator         流水线引擎（共享解释器、每次运行缓存） │
 │  transform/           StringDecryptor —— 全局折叠           │
 │   StringDecryptor       · foldStatics   （跨类）             │

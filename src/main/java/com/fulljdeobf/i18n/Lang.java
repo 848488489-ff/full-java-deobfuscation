@@ -47,6 +47,8 @@ public final class Lang {
                 "  --sourcefile-classes     从 SourceFile 还原类名（可选开启）"});
         MSG.put("opt.dynamic", new String[]{"  --dynamic                capture static values by running the target (risky)",
                 "  --dynamic                动态捕获静态值（有风险：运行目标的 <clinit>）"});
+        MSG.put("opt.asm", new String[]{"  --asm-lib <path>         use the real ASM library from <path> (external, not bundled)",
+                "  --asm-lib <路径>         从 <路径> 使用真 ASM 库（外部提供，不内置）"});
         MSG.put("input.jar", new String[]{"input: ", "输入："});
         MSG.put("input.dir", new String[]{"input directory: ", "输入目录："});
         MSG.put("input.class", new String[]{"input class: ", "输入类："});

@@ -49,19 +49,20 @@ sourceSets {
 
 compose.desktop {
     application {
-        mainClass = "com.fulljdeobf.gui.GuiMainKt"
+        mainClass = "com.fulljdeobf.EntryKt"
     }
 }
 
-// Self-contained runnable JAR (Compose runtime + deobfuscation core), so
-// `java -jar full-java-deobfuscation-gui-<v>.jar` works standalone.
+// Self-contained runnable JAR (Compose runtime + CLI core), so
+// `java -jar full-java-deobfuscation-<v>.jar` runs the CLI and
+// `java -jar full-java-deobfuscation-<v>.jar --gui` opens the Compose GUI.
 tasks.register<Jar>("fatJar") {
     group = "build"
-    description = "Build the self-contained full-java-deobfuscation-gui jar"
-    archiveFileName.set("full-java-deobfuscation-gui-${project.version}.jar")
+    description = "Build the self-contained full-java-deobfuscation jar (CLI + GUI)"
+    archiveFileName.set("full-java-deobfuscation-${project.version}.jar")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     manifest {
-        attributes["Main-Class"] = "com.fulljdeobf.gui.GuiMainKt"
+        attributes["Main-Class"] = "com.fulljdeobf.EntryKt"
     }
     from(sourceSets.main.get().output)
     dependsOn(configurations.runtimeClasspath)

@@ -66,11 +66,11 @@ interface Platform {
  * the log is a [LazyColumn] that takes the remaining space via [weight].
  */
 @Composable
-fun GuiApp(platform: Platform) {
+fun GuiApp(platform: Platform, initialInput: String = "") {
     MaterialTheme {
         var lang by remember { mutableStateOf(GuiLang.AUTO) }
         var aboutOpen by remember { mutableStateOf(false) }
-        val input = remember { mutableStateOf("") }
+        val input = remember { mutableStateOf(initialInput) }
         val output = remember { mutableStateOf("") }
         val sourcefile = remember { mutableStateOf(false) }
         val dynamic = remember { mutableStateOf(false) }

@@ -29,6 +29,7 @@ public final class Main {
         boolean gui = false;
         boolean sourcefileClasses = false;
         boolean dynamic = false;
+        String asmLib = null;
         String input = null;
         String output = null;
         for (int i = 0; i < args.length; i++) {
@@ -41,6 +42,8 @@ public final class Main {
                 sourcefileClasses = true;
             } else if (a.equals("--dynamic")) {
                 dynamic = true;
+            } else if (a.equals("--asm-lib") && i + 1 < args.length) {
+                asmLib = args[++i];
             } else if (a.equals("--gui")) {
                 gui = true;
             } else if (input == null) {
@@ -63,6 +66,7 @@ public final class Main {
             System.out.println(L.t("opt.transform"));
             System.out.println(L.t("opt.sourcefile"));
             System.out.println(L.t("opt.dynamic"));
+            System.out.println(L.t("opt.asm"));
             return;
         }
         if (output == null) {
@@ -123,11 +127,20 @@ public final class Main {
                 }
             }
         }
+        // Default to the real ASM write-back when the library is available
+        // (located externally, not bundled); --asm-lib overrides the search.
+        // Falls back silently to the bundled rewriter when ASM is absent.
+        if (asmLib != null) {
+            com.fulljdeobf.asm.AsmSupport.configure(asmLib);
+        }
+        com.fulljdeobf.asm.AsmWriter.Post post =
+                com.fulljdeobf.asm.AsmSupport.available()
+                        ? com.fulljdeobf.asm.AsmWriter.ASM : null;
         File out = new File(output);
         if (in.isDirectory() || output.endsWith(".class")) {
-            Io.writeDir(out, classes);
+            Io.writeDir(out, classes, post);
         } else {
-            Io.writeJar(out, classes, resources);
+            Io.writeJar(out, classes, resources, post);
         }
         System.out.println(L.t("output.jar") + out.getAbsolutePath());
         System.out.println(L.t("done"));

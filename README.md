@@ -24,10 +24,13 @@ bytecode at analysis time and models JDK native semantics. That lets it
 packers actually do — across classes and call sites, without running the
 program.
 
-It is bilingual (English / Chinese), ships both a **CLI** and a **Swing GUI**,
-has **zero external runtime dependencies** (only the JDK plus the bundled
-`full-asm` library), targets Java 8 bytecode, and is released to the public
-domain under the **Unlicense**.
+It is bilingual (English / Chinese), ships a **single fat jar** that runs both
+the **CLI** and a **Compose Desktop GUI** (`--gui`), and uses the **real ASM
+library** for the final bytecode write-back by default — loaded externally
+(not bundled, so the jar stays small), with a silent fallback to the bundled
+rewriter. It has **no mandatory runtime dependencies** (JDK plus the bundled
+`full-asm`), targets Java 8 bytecode, and is released to the public domain
+under the **Unlicense**.
 
 ---
 
@@ -104,6 +107,16 @@ JNIC, Allatori, and any packer that uses the same shape of "decrypt in
 - Off by default; it executes untrusted class initialisers, so only enable it
   on inputs you trust.
 
+**Real-ASM write-back (default, external)**
+
+- The final bytecode is rewritten with the **real ObjectWeb ASM library**
+  (`ClassReader` → `ClassWriter`), which is more battle-tested than the bundled
+  rewriter, so the output is in the standard, stable form.
+- ASM is **not bundled** (it would triple the jar size): it is loaded from an
+  external jar — `--asm-lib <path>`, the `ASM_LIB` env var, an `asm-*.jar` on
+  the classpath or in the current directory, or the toolbox copy. If none is
+  found the bundled rewriter is used silently.
+
 **Class-name restoration (opt-in)**
 
 - Restores original class names from the `SourceFile` attribute when an
@@ -169,41 +182,43 @@ java -jar full-java-deobfuscation-<version>.jar [options] <input> <output>
 | `--lang en` \| `--lang chinese` | Output language (default: JVM locale) |
 | `--sourcefile-classes` | Restore class names from the `SourceFile` attribute (opt-in, default off) |
 | `--dynamic` | Capture static values by running the target (opt-in, risky, default off) |
+| `--asm-lib <path>` | Use the real ASM library from `<path>` (default: locate externally, not bundled) |
 | `--transform <name>` | Select a specific transformer |
-| `--gui` | Launch the Swing GUI |
+| `--gui` | Launch the Compose Desktop GUI (from the merged jar) |
 
 Examples:
 
 ```
 # Decrypt strings in a Zelix-obfuscated jar, Chinese output
-java -jar full-java-deobfuscation-1.1.jar --lang chinese app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.jar --lang chinese app_obf.jar app_clean.jar
 
 # A single class file
-java -jar full-java-deobfuscation-1.1.jar Foo.class Foo_clean.class
+java -jar full-java-deobfuscation-1.2.jar Foo.class Foo_clean.class
 
 # A JNIC/Zelix hybrid .bin payload
-java -jar full-java-deobfuscation-1.1.jar payload.bin payload_clean.bin
+java -jar full-java-deobfuscation-1.2.jar payload.bin payload_clean.bin
 
 # Also restore class names from the SourceFile attribute (opt-in)
-java -jar full-java-deobfuscation-1.1.jar --sourcefile-classes app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.jar --sourcefile-classes app_obf.jar app_clean.jar
 
 # Also capture statics dynamically (risky: runs the target's <clinit>)
-java -jar full-java-deobfuscation-1.1.jar --dynamic app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.jar --dynamic app_obf.jar app_clean.jar
 ```
 
 ### GUI
 
-`java -jar full-java-deobfuscation-gui-<version>.jar` opens a Compose Desktop
-window with the same pipeline, an input/output picker, a language selector,
-opt-in "restore class names from SourceFile" and "capture statics dynamically"
-checkboxes, a status bar, and bilingual labels.
+`java -jar full-java-deobfuscation-<version>.jar --gui` opens the same Compose
+Desktop window from the **single fat jar** (CLI + GUI together): an
+input/output picker, a language selector, opt-in "restore class names from
+SourceFile" and "capture statics dynamically" checkboxes, a status bar, and
+bilingual labels.
 
 ## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │ com.fulljdeobf                                              │
-│  Main / Gui           CLI + Swing                           │
+│  Main / Entry         CLI + Compose GUI (merged jar)         │
 │  Deobfuscator         pipeline engine (shared interpreter,  │
 │                       per-run call cache)                   │
 │  transform/           StringDecryptor — global folding      │

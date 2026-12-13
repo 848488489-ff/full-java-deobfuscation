@@ -22,8 +22,9 @@ Unlicense (public domain).
 - `full-asm` is pulled via a Gradle composite build
   (`includeBuild('../full-asm')` in `settings.gradle`); it must be checked out
   as a sibling directory for a local build.
-- Output: `build/libs/full-java-deobfuscation-<version>.jar` (fat jar bundling
-  `full-asm`, main class `com.fulljdeobf.Main`).
+- Output: `gui/build/libs/full-java-deobfuscation-<version>.jar` (a single fat
+  jar bundling `full-asm` and the Compose runtime; main class
+  `com.fulljdeobf.EntryKt` — CLI by default, Compose GUI with `--gui`).
 
 ## Source layout
 
@@ -60,6 +61,10 @@ gui-shared/            shared Compose UI (GuiApp.kt, GuiLang.kt)
 - `--dynamic` (and the GUI checkbox) is opt-in and off by default: it spawns
   an isolated JVM that runs the target's `<clinit>` to capture real static
   values. It executes untrusted code, so it is risky by design.
+- The final bytecode is rewritten with the real ASM library by default
+  (`--asm-lib <path>`, `ASM_LIB`, classpath/current-dir `asm-*.jar`, or the
+  toolbox copy); ASM is loaded externally, never bundled, and the bundled
+  rewriter is the silent fallback.
 
 ## Testing
 

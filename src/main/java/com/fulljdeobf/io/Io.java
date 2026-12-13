@@ -100,16 +100,30 @@ public final class Io {
 
     /** Write classes as a directory tree (dir → dir, class → class). */
     public static void writeDir(File out, Map<String, ClassNode> classes) throws Exception {
+        writeDir(out, classes, null);
+    }
+
+    /** Write classes as a directory tree, post-processing each class file. */
+    public static void writeDir(File out, Map<String, ClassNode> classes,
+                                com.fulljdeobf.asm.AsmWriter.Post post) throws Exception {
         for (Map.Entry<String, ClassNode> e : classes.entrySet()) {
             Path p = Paths.get(out.getAbsolutePath(), e.getKey() + ".class");
             Files.createDirectories(p.getParent());
-            Files.write(p, ClassWriter.write(e.getValue()));
+            byte[] b = ClassWriter.write(e.getValue());
+            Files.write(p, post == null ? b : post.apply(b));
         }
     }
 
     /** Write classes + resources as a jar. */
     public static void writeJar(File out, Map<String, ClassNode> classes,
                                 Map<String, byte[]> resources) throws Exception {
+        writeJar(out, classes, resources, null);
+    }
+
+    /** Write classes + resources as a jar, post-processing each class file. */
+    public static void writeJar(File out, Map<String, ClassNode> classes,
+                                Map<String, byte[]> resources,
+                                com.fulljdeobf.asm.AsmWriter.Post post) throws Exception {
         if (out.getParentFile() != null) {
             out.getParentFile().mkdirs();
         }
@@ -121,7 +135,8 @@ public final class Io {
             }
             for (Map.Entry<String, ClassNode> e : classes.entrySet()) {
                 zos.putNextEntry(new ZipEntry(e.getKey() + ".class"));
-                zos.write(ClassWriter.write(e.getValue()));
+                byte[] b = ClassWriter.write(e.getValue());
+                zos.write(post == null ? b : post.apply(b));
                 zos.closeEntry();
             }
         }
