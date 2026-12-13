@@ -144,6 +144,16 @@ public final class Interpreter {
         }
     }
 
+    /** Inject an externally-observed static field value (dynamic capture). */
+    public void injectStatic(String owner, String name, Value v) {
+        Map<String, Value> m = staticValues.get(owner);
+        if (m == null) {
+            m = new HashMap<String, Value>();
+            staticValues.put(owner, m);
+        }
+        m.put(name, v);
+    }
+
     /** Static field values of an owner, resolved from its {@code <clinit>}. */
     public Map<String, Value> statics(String owner) {
         return staticsOf(owner);
@@ -600,6 +610,8 @@ public final class Interpreter {
                 case Opcodes.RETURN:
                     return Value.top();
                 case Opcodes.ATHROW:
+                    // Exception-driven control flow is not modeled: a throw
+                    // aborts the run as unknown (safe, never folds garbage).
                     return null;
 
                 default:

@@ -1,5 +1,17 @@
 # Full Java Deobfuscation（全 Java 反混淆）
 
+<p align="center">
+  <a href="README.md"><img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/lang/english.svg" alt="English"></a>
+  <a href="README_zh_cn.md"><img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/lang/chinese.svg" alt="Chinese"></a>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/licenses/unlicense.svg" alt="license Unlicense">
+  <img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/meta/jdk-8.svg" alt="运行于 JDK 8+">
+  <img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/meta/gui-cli.svg" alt="GUI + CLI">
+  <img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/tech/java.svg" alt="纯 Java">
+</p>
+
 > 一个强大、**与混淆器无关**的 Java 字节码反混淆器。它不做任何混淆——它还原
 > 被混淆器（Zelix KlassMaster、JNIC、Allatori 及类似工具）打乱的**原始语义**。
 
@@ -8,7 +20,7 @@
 字符串 / 常量 / 参数解密方法**，并**还原控制流混淆**——即字符串混淆壳真正在做
 的两件事——跨越类与调用点完成，而无需运行程序。
 
-它支持中英双语，同时提供 **CLI** 与 **Swing 图形界面**，**零外部运行时依赖**
+它支持中英双语，同时提供 **CLI** 与 **Compose Desktop 图形界面**，**零外部运行时依赖**
 （仅 JDK 加上内置的 `full-asm` 库），面向 Java 8 字节码，并以 **Unlicense**
 贡献至公有领域。
 
@@ -66,9 +78,27 @@
 - 异常感知：解释器的 `run`/`call` 捕获可抛出异常并返回 null 而非中断，因此敌意
   或部分建模的代码不会让流水线崩溃。
 
+**动态捕获（可选开启，有风险）**
+
+- `--dynamic` 在隔离子进程中运行目标的 `<clinit>`，捕获静态解释器无法到达的
+  真实静态字段值——基于反射的解密器（Zelix `p.d` + `Method.invoke`）与
+  JNI/native 填充的字段。捕获值汇入同一套跨类折叠，因此动态解密的字段的
+  `getstatic` 变成 `ldc`。
+- 默认关闭；它会执行不可信的类初始化器，请只对可信输入启用。
+
+**类名还原（可选开启）**
+
+- 当混淆器把类改名为无意义名称（`a`、`b`、……或 Zelix 的 `1il1il1lillli1` 风格）
+  时，从 `SourceFile` 属性还原原始类名。通过 `--sourcefile-classes`（或 GUI
+  复选框）开启；**默认关闭**。
+- 重映射所有引用——`extends`/`implements`、描述符、签名、注解、字节码、
+  栈映射帧、inner / nest / record / module 属性——并重写 `META-INF/MANIFEST.MF`
+  中的 `Main-Class` 与 `Rsrc-Main-Class`。
+- 检测 Zelix 风格视觉混淆名（`1il1il1lillli1`，混用 `1`/`i`/`l` 字形）并报告。
+
 **输出**
 
-- CLI + Swing GUI，`--lang chinese` / `--lang en` 双语输出。
+- CLI + Compose Desktop GUI，`--lang chinese` / `--lang en` 双语输出。
 - 可读入 jar、类目录、单个 `.class`，以及裸 ZIP 形态的 `.bin` 载荷（按 `PK`
   魔数识别，与扩展名无关）——JNIC/Zelix 混合壳正是以这种形式发布类。
 - jar 中的非类资源按字节原样透传。
@@ -111,26 +141,35 @@ java -jar full-java-deobfuscation-<版本>.jar [选项] <输入> <输出>
 | `<输入>` | 一个 `.jar`、一个 `.class` 文件、一个类目录，或 ZIP 形态的 `.bin`（按 `PK` 魔数自动识别） |
 | `<输出>` | 目标路径；jar→jar、目录→目录、class→class、`.bin`→`.bin` |
 | `--lang en` \| `--lang chinese` | 输出语言（默认：JVM 区域） |
+| `--sourcefile-classes` | 从 `SourceFile` 还原类名（可选开启，默认关闭） |
+| `--dynamic` | 动态捕获静态值（可选开启，有风险，默认关闭） |
 | `--transform <名称>` | 选择指定 transformer |
-| `--gui` | 启动 Swing 图形界面 |
+| `--gui` | 启动 Compose Desktop 图形界面 |
 
 示例：
 
 ```
 # 解密 Zelix 混淆 jar 的字符串，中文输出
-java -jar full-java-deobfuscation-1.0.jar --lang chinese app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.1.jar --lang chinese app_obf.jar app_clean.jar
 
 # 单个类文件
-java -jar full-java-deobfuscation-1.0.jar Foo.class Foo_clean.class
+java -jar full-java-deobfuscation-1.1.jar Foo.class Foo_clean.class
 
 # 一个 JNIC/Zelix 混合 .bin 载荷
-java -jar full-java-deobfuscation-1.0.jar payload.bin payload_clean.bin
+java -jar full-java-deobfuscation-1.1.jar payload.bin payload_clean.bin
+
+# 同时从 SourceFile 还原类名（可选开启）
+java -jar full-java-deobfuscation-1.1.jar --sourcefile-classes app_obf.jar app_clean.jar
+
+# 同时动态捕获静态值（有风险：运行目标的 <clinit>）
+java -jar full-java-deobfuscation-1.1.jar --dynamic app_obf.jar app_clean.jar
 ```
 
 ### GUI
 
-`java -jar full-java-deobfuscation-<版本>.jar --gui` 打开一个 Swing 窗口，提供相同
-流水线、输入/输出选择器与双语标签。
+`java -jar full-java-deobfuscation-gui-<版本>.jar` 打开一个 Compose Desktop
+窗口，提供相同流水线、输入/输出选择器、语言选择器、"从 SourceFile 还原类名"
+与"动态捕获静态值"两个可选复选框、状态栏与双语标签。
 
 ## 架构
 
@@ -177,6 +216,9 @@ gradle build
   `<clinit>` 驱动的情形。
 - **重复的 `RuntimeInvisibleTypeAnnotations`**：极少数类携带重复的该属性；它们被
   原样保留并按原样重新写出。
+- **SourceFile 类名还原默认关闭**：只有显式传入 `--sourcefile-classes`（或勾选
+  GUI 复选框）时才还原类名，其余情况原样保留。
+- **乱码字符串不折叠**：折叠结果若大部分是控制字符，视为垃圾并留在原位。
 - 这是一个**静态**工具：它解密可证为常量的内容。真正依赖运行时输入的字符串会
   （正确地）留在原位。
 

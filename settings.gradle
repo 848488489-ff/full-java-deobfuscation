@@ -1,2 +1,15 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
 rootProject.name = 'full-java-deobfuscation'
+
+include 'gui'
+
+// The bytecode parser/writer/IR library is built from source via a composite
+// build; it must be checked out as a sibling directory.
 includeBuild('../full-asm')

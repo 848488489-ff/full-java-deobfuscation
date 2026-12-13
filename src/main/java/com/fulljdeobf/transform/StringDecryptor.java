@@ -43,12 +43,8 @@ public final class StringDecryptor {
         int total = 0;
         for (int round = 0; round < 6; round++) {
             int changed = foldStatics(cn, interp);
-            if (System.getProperty("fjd.callsites") != null) {
-                changed += foldCallSites(cn, interp, eval, callCache);
-            }
-            if (System.getProperty("fjd.mcalls") != null) {
-                changed += foldMethodCalls(cn, interp);
-            }
+            changed += foldCallSites(cn, interp, eval, callCache);
+            changed += foldMethodCalls(cn, interp);
             if (changed == 0) {
                 break;
             }
@@ -263,7 +259,11 @@ public final class StringDecryptor {
             return null;
         }
         if (v.isString()) {
-            return v.asString();
+            String s = v.asString();
+            if (!isPlausibleString(s)) {
+                return null; // likely a mis-simulated decryptor result
+            }
+            return s;
         }
         if (v.isInt()) {
             return Integer.valueOf(v.asInt());
@@ -278,6 +278,29 @@ public final class StringDecryptor {
             return Double.valueOf(v.asDouble());
         }
         return null;
+    }
+
+    /**
+     * A folded string must look like a real Java string literal, i.e. mostly
+     * printable characters. A static decryptor whose symbolic execution
+     * produced garbage (control chars, stray high bytes) is almost always a
+     * mis-simulated routine — folding it would corrupt the program. Keep such
+     * call sites untouched.
+     */
+    private static boolean isPlausibleString(String s) {
+        if (s.isEmpty()) {
+            return true;
+        }
+        int bad = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 0x20 && c != '\t' && c != '\n' && c != '\r') {
+                bad++;
+            } else if (c >= 0x7F && c <= 0x9F) {
+                bad++;
+            }
+        }
+        return bad * 10 <= s.length() * 2; // allow up to 20% control chars
     }
 
     /** Build the right ldc node for a constant of the field's own type. */

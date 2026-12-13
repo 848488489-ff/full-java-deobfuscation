@@ -1,5 +1,17 @@
 # Full Java Deobfuscation
 
+<p align="center">
+  <a href="README.md"><img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/lang/english.svg" alt="English"></a>
+  <a href="README_zh_cn.md"><img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/lang/chinese.svg" alt="Chinese"></a>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/licenses/unlicense.svg" alt="license Unlicense">
+  <img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/meta/jdk-8.svg" alt="runs on JDK 8+">
+  <img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/meta/gui-cli.svg" alt="GUI + CLI">
+  <img src="https://raw.githubusercontent.com/848488489-ff/svg-assets/main/tech/java.svg" alt="pure Java">
+</p>
+
 > A powerful, obfuscator-agnostic **Java bytecode deobfuscator**. It does not
 > obfuscate anything — it restores the *original* semantics of code that an
 > obfuscator (Zelix KlassMaster, JNIC, Allatori, and similar) has scrambled.
@@ -82,9 +94,32 @@ JNIC, Allatori, and any packer that uses the same shape of "decrypt in
   null instead of aborting, so hostile or partially-modelled code doesn't
   crash the pipeline.
 
+**Dynamic capture (opt-in, risky)**
+
+- `--dynamic` runs the target's `<clinit>` in an isolated subprocess and
+  captures the real static field values a static interpreter cannot reach —
+  reflection-based decryptors (Zelix `p.d` + `Method.invoke`) and
+  JNI/native-filled fields. Captured values feed the same cross-class folding,
+  so `getstatic` of a dynamically-decrypted field becomes `ldc`.
+- Off by default; it executes untrusted class initialisers, so only enable it
+  on inputs you trust.
+
+**Class-name restoration (opt-in)**
+
+- Restores original class names from the `SourceFile` attribute when an
+  obfuscator has renamed classes to meaningless names (`a`, `b`, ... or the
+  Zelix `1il1il1lillli1` style). Opt-in via `--sourcefile-classes` (or the GUI
+  checkbox); **off by default**.
+- Re-maps every reference — `extends`/`implements`, descriptors, signatures,
+  annotations, bytecode, stack-map frames, inner / nest / record / module
+  attributes — and rewrites `Main-Class` & `Rsrc-Main-Class` in
+  `META-INF/MANIFEST.MF`.
+- Detects Zelix-style visually-confused names (`1il1il1lillli1`, mixing the
+  `1`/`i`/`l` glyphs) and reports them.
+
 **Output**
 
-- CLI + Swing GUI, `--lang chinese` / `--lang en` bilingual output.
+- CLI + Compose Desktop GUI, `--lang chinese` / `--lang en` bilingual output.
 - Reads jars, directories of classes, single `.class` files, and raw ZIP-like
   `.bin` payloads (detected by `PK` magic regardless of extension) — the form
   in which JNIC/Zelix hybrid packers ship their classes.
@@ -132,6 +167,8 @@ java -jar full-java-deobfuscation-<version>.jar [options] <input> <output>
 | `<input>` | A `.jar`, a directory of `.class` files, a single `.class`, or a ZIP-like `.bin` (auto-detected by `PK` magic) |
 | `<output>` | Target path; jar → jar, dir → dir, class → class, `.bin` → `.bin` |
 | `--lang en` \| `--lang chinese` | Output language (default: JVM locale) |
+| `--sourcefile-classes` | Restore class names from the `SourceFile` attribute (opt-in, default off) |
+| `--dynamic` | Capture static values by running the target (opt-in, risky, default off) |
 | `--transform <name>` | Select a specific transformer |
 | `--gui` | Launch the Swing GUI |
 
@@ -139,19 +176,27 @@ Examples:
 
 ```
 # Decrypt strings in a Zelix-obfuscated jar, Chinese output
-java -jar full-java-deobfuscation-1.0.jar --lang chinese app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.1.jar --lang chinese app_obf.jar app_clean.jar
 
 # A single class file
-java -jar full-java-deobfuscation-1.0.jar Foo.class Foo_clean.class
+java -jar full-java-deobfuscation-1.1.jar Foo.class Foo_clean.class
 
 # A JNIC/Zelix hybrid .bin payload
-java -jar full-java-deobfuscation-1.0.jar payload.bin payload_clean.bin
+java -jar full-java-deobfuscation-1.1.jar payload.bin payload_clean.bin
+
+# Also restore class names from the SourceFile attribute (opt-in)
+java -jar full-java-deobfuscation-1.1.jar --sourcefile-classes app_obf.jar app_clean.jar
+
+# Also capture statics dynamically (risky: runs the target's <clinit>)
+java -jar full-java-deobfuscation-1.1.jar --dynamic app_obf.jar app_clean.jar
 ```
 
 ### GUI
 
-`java -jar full-java-deobfuscation-<version>.jar --gui` opens a Swing window
-with the same pipeline, an input/output picker, and bilingual labels.
+`java -jar full-java-deobfuscation-gui-<version>.jar` opens a Compose Desktop
+window with the same pipeline, an input/output picker, a language selector,
+opt-in "restore class names from SourceFile" and "capture statics dynamically"
+checkboxes, a status bar, and bilingual labels.
 
 ## Architecture
 
