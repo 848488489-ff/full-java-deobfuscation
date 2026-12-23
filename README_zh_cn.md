@@ -153,6 +153,7 @@ java -jar full-java-deobfuscation-<版本>.jar [选项] <输入> <输出>
 | `--sourcefile-classes` | 从 `SourceFile` 还原类名（可选开启，默认关闭） |
 | `--dynamic` | 动态捕获静态值（可选开启，有风险，默认关闭） |
 | `--asm-lib <路径>` | 从 `<路径>` 使用真 ASM 库（默认：外部定位，不内置） |
+| `--lib <路径>` | 添加分析依赖（jar / 类目录 / class 文件，可重复，用于解释时解析方法与静态字段，不写入输出） |
 | `--transform <名称>` | 选择指定 transformer |
 | `--gui` | 启动 Compose Desktop 图形界面 |
 
@@ -160,19 +161,22 @@ java -jar full-java-deobfuscation-<版本>.jar [选项] <输入> <输出>
 
 ```
 # 解密 Zelix 混淆 jar 的字符串，中文输出
-java -jar full-java-deobfuscation-1.2.jar --lang chinese app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.1.jar --lang chinese app_obf.jar app_clean.jar
 
 # 单个类文件
-java -jar full-java-deobfuscation-1.2.jar Foo.class Foo_clean.class
+java -jar full-java-deobfuscation-1.2.1.jar Foo.class Foo_clean.class
 
 # 一个 JNIC/Zelix 混合 .bin 载荷
-java -jar full-java-deobfuscation-1.2.jar payload.bin payload_clean.bin
+java -jar full-java-deobfuscation-1.2.1.jar payload.bin payload_clean.bin
 
 # 同时从 SourceFile 还原类名（可选开启）
-java -jar full-java-deobfuscation-1.2.jar --sourcefile-classes app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.1.jar --sourcefile-classes app_obf.jar app_clean.jar
 
 # 同时动态捕获静态值（有风险：运行目标的 <clinit>）
-java -jar full-java-deobfuscation-1.2.jar --dynamic app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.1.jar --dynamic app_obf.jar app_clean.jar
+
+# 添加分析依赖（解释器应解析的父类/库辅助类，如共享 jar 或类目录，不写入输出）
+java -jar full-java-deobfuscation-1.2.1.jar --lib libs/shared.jar app_obf.jar app_clean.jar
 ```
 
 ### GUI

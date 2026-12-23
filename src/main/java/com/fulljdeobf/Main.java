@@ -7,7 +7,9 @@ import com.fulljdeobf.io.Io;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -30,6 +32,7 @@ public final class Main {
         boolean sourcefileClasses = false;
         boolean dynamic = false;
         String asmLib = null;
+        List<String> libs = new ArrayList<String>();
         String input = null;
         String output = null;
         for (int i = 0; i < args.length; i++) {
@@ -44,6 +47,8 @@ public final class Main {
                 dynamic = true;
             } else if (a.equals("--asm-lib") && i + 1 < args.length) {
                 asmLib = args[++i];
+            } else if (a.equals("--lib") && i + 1 < args.length) {
+                libs.add(args[++i]);
             } else if (a.equals("--gui")) {
                 gui = true;
             } else if (input == null) {
@@ -67,6 +72,7 @@ public final class Main {
             System.out.println(L.t("opt.sourcefile"));
             System.out.println(L.t("opt.dynamic"));
             System.out.println(L.t("opt.asm"));
+            System.out.println(L.t("opt.lib"));
             return;
         }
         if (output == null) {
@@ -100,8 +106,36 @@ public final class Main {
         classCount = classes.size();
         System.out.println(L.t("parsed") + classCount + L.t("classes"));
 
+        // ---- load analysis dependencies (--lib) ----
+        // Dependencies are parsed into a separate view: they are used only to
+        // resolve methods/statics during interpretation (parent classes,
+        // library helpers, etc.) and are NOT written back to the output.
+        Map<String, ClassNode> libClasses = new LinkedHashMap<String, ClassNode>();
+        for (String lib : libs) {
+            File lf = new File(lib);
+            if (!lf.exists()) {
+                System.out.println(L.t("bad.input") + lib);
+                return;
+            }
+            if (lf.isDirectory()) {
+                Io.readDir(lf, libClasses, new LinkedHashMap<String, byte[]>());
+                System.out.println(L.t("lib.dir") + lf.getAbsolutePath());
+            } else if (Io.isZip(lf)) {
+                Io.readJar(lf, libClasses, new LinkedHashMap<String, byte[]>());
+                System.out.println(L.t("lib.jar") + lf.getAbsolutePath());
+            } else if (lib.toLowerCase().endsWith(".class")) {
+                byte[] b = Files.readAllBytes(lf.toPath());
+                libClasses.put(Io.mainClass(b), ClassParser.parse(b));
+                System.out.println(L.t("lib.class") + lf.getAbsolutePath());
+            } else {
+                System.out.println(L.t("unsupported.input") + lib);
+                return;
+            }
+        }
+        System.out.println(L.t("lib.loaded") + libClasses.size());
+
         // ---- deobfuscate ----
-        Deobfuscator d = new Deobfuscator(classes, sourcefileClasses);
+        Deobfuscator d = new Deobfuscator(classes, libClasses, sourcefileClasses);
         if (dynamic) {
             // Risky by design: runs the target's <clinit> in a subprocess to
             // capture real static values a static interpreter cannot reach.

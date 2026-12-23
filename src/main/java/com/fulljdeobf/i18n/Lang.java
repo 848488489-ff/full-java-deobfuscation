@@ -49,6 +49,12 @@ public final class Lang {
                 "  --dynamic                动态捕获静态值（有风险：运行目标的 <clinit>）"});
         MSG.put("opt.asm", new String[]{"  --asm-lib <path>         use the real ASM library from <path> (external, not bundled)",
                 "  --asm-lib <路径>         从 <路径> 使用真 ASM 库（外部提供，不内置）"});
+        MSG.put("opt.lib", new String[]{"  --lib <path>             add an analysis dependency (jar/dir/class; repeatable, not written to output)",
+                "  --lib <路径>             添加分析依赖（jar/目录/class，可重复，不写入输出）"});
+        MSG.put("lib.jar", new String[]{"lib jar: ", "依赖 jar："});
+        MSG.put("lib.dir", new String[]{"lib dir: ", "依赖目录："});
+        MSG.put("lib.class", new String[]{"lib class: ", "依赖类："});
+        MSG.put("lib.loaded", new String[]{"analysis dependency classes loaded: ", "已加载分析依赖类："});
         MSG.put("input.jar", new String[]{"input: ", "输入："});
         MSG.put("input.dir", new String[]{"input directory: ", "输入目录："});
         MSG.put("input.class", new String[]{"input class: ", "输入类："});

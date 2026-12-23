@@ -183,6 +183,7 @@ java -jar full-java-deobfuscation-<version>.jar [options] <input> <output>
 | `--sourcefile-classes` | Restore class names from the `SourceFile` attribute (opt-in, default off) |
 | `--dynamic` | Capture static values by running the target (opt-in, risky, default off) |
 | `--asm-lib <path>` | Use the real ASM library from `<path>` (default: locate externally, not bundled) |
+| `--lib <path>` | Add an analysis dependency (jar / class dir / class file; repeatable, used to resolve methods & statics during interpretation, never written to output) |
 | `--transform <name>` | Select a specific transformer |
 | `--gui` | Launch the Compose Desktop GUI (from the merged jar) |
 
@@ -190,19 +191,23 @@ Examples:
 
 ```
 # Decrypt strings in a Zelix-obfuscated jar, Chinese output
-java -jar full-java-deobfuscation-1.2.jar --lang chinese app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.1.jar --lang chinese app_obf.jar app_clean.jar
 
 # A single class file
-java -jar full-java-deobfuscation-1.2.jar Foo.class Foo_clean.class
+java -jar full-java-deobfuscation-1.2.1.jar Foo.class Foo_clean.class
 
 # A JNIC/Zelix hybrid .bin payload
-java -jar full-java-deobfuscation-1.2.jar payload.bin payload_clean.bin
+java -jar full-java-deobfuscation-1.2.1.jar payload.bin payload_clean.bin
 
 # Also restore class names from the SourceFile attribute (opt-in)
-java -jar full-java-deobfuscation-1.2.jar --sourcefile-classes app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.1.jar --sourcefile-classes app_obf.jar app_clean.jar
 
 # Also capture statics dynamically (risky: runs the target's <clinit>)
-java -jar full-java-deobfuscation-1.2.jar --dynamic app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.2.1.jar --dynamic app_obf.jar app_clean.jar
+
+# Add an analysis dependency (a parent class / library helper the interpreter
+# should resolve, e.g. a shared jar or class dir) without writing it to output
+java -jar full-java-deobfuscation-1.2.1.jar --lib libs/shared.jar app_obf.jar app_clean.jar
 ```
 
 ### GUI
