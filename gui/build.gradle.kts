@@ -14,9 +14,10 @@ repositories {
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
-    // The deobfuscation core (Java 8) is compiled from the parent project's
-    // sources below; full-asm comes from the Gradle composite build.
-    implementation("com.fullasm:full-asm")
+    // full-asm is compile-time only and NOT bundled into the GUI fat jar; the
+    // runtime must provide it externally (see run-gui.cmd / README), so
+    // updating full-asm never requires rebuilding this project.
+    compileOnly("com.fullasm:full-asm")
 }
 
 kotlin {

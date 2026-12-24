@@ -171,9 +171,18 @@ The tool deliberately focuses on the **Java layer** of each packer.
 
 ### CLI
 
+full-asm is **not bundled** (compile-time only). The runtime must provide it
+externally, so `java -jar` alone will not work. Use `run-cli.cmd` (auto-locates
+`full-asm-*.jar` next to the script or in `../full-asm/build/libs`) or run
+directly with it on the classpath:
+
 ```
-java -jar full-java-deobfuscation-<version>.jar [options] <input> <output>
+run-cli.cmd [options] <input> <output>
+java -cp "<full-asm.jar>;<this jar>" com.fulljdeobf.Main [options] <input> <output>
 ```
+
+Updating full-asm = replace its jar; no rebuild of full-java-deobfuscation is
+needed.
 
 | Argument | Meaning |
 |---|---|
@@ -248,18 +257,20 @@ transforms share one JVM-simulation session, and threads it through
 ## Build
 
 Requires **JDK 8 or newer** (built with `--release 8` for compatibility) and
-Gradle. `full-asm` is pulled via a Gradle composite build
-(`includeBuild('../full-asm')`), so it must be checked out as a sibling
-directory:
+Gradle. `full-asm` is a **compile-time only** dependency, pulled via a Gradle
+composite build (`includeBuild('../full-asm')`), so it must be checked out as a
+sibling directory to build:
 
 ```
 git clone https://github.com/848488489-ff/full-asm.git ../full-asm
 gradle build
 ```
 
-Output: `build/libs/full-java-deobfuscation-<version>.jar` — a **fat jar** that
-bundles `full-asm` (main class `com.fulljdeobf.Main`), runnable directly with
-`java -jar`.
+Output: `build/libs/full-java-deobfuscation-<version>.jar` — a **thin jar**
+(main class `com.fulljdeobf.Main`) that does **not** bundle `full-asm`. To run
+it, put the full-asm jar on the classpath (see Usage) or use `run-cli.cmd`.
+Because full-asm stays external, you can update full-asm by replacing its jar —
+no rebuild of full-java-deobfuscation is required.
 
 ## Known limits
 

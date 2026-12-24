@@ -26,6 +26,23 @@ public final class Main {
     }
 
     public static void main(String[] args) throws Exception {
+        // full-asm is no longer bundled: the runtime must supply it externally.
+        // Check before any com.fullasm.* symbol is resolved so we can give a
+        // precise "add it to your classpath" instruction instead of a
+        // NoClassDefFoundError deep inside the pipeline.
+        if (!com.fulljdeobf.asm.FullAsmSupport.available()) {
+            String found = com.fulljdeobf.asm.FullAsmSupport.locate();
+            System.err.println("full-asm is not on the classpath. This build does not bundle full-asm; it must be provided externally.");
+            System.err.println("Update full-asm by replacing its jar — no rebuild of full-java-deobfuscation is needed.");
+            if (found != null) {
+                System.err.println("Found full-asm candidate: " + found);
+            } else {
+                System.err.println("No full-asm jar found. Put full-asm-*.jar next to this jar or set FULL_ASM_LIB.");
+            }
+            System.err.println("Run with: java -cp \"<full-asm.jar>" + java.io.File.pathSeparator
+                    + "<this jar>\" com.fulljdeobf.Main " + String.join(" ", args));
+            return;
+        }
         String lang = null;
         String transform = null;
         boolean gui = false;

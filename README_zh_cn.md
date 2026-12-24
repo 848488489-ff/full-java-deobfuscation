@@ -141,9 +141,14 @@
 
 ### CLI
 
+full-asm **不内置**（仅编译期）。运行时必须外接，`java -jar` 单独无法运行。请用 `run-cli.cmd`（自动定位脚本旁的 `full-asm-*.jar` 或 `../full-asm/build/libs`），或直接在 classpath 上提供：
+
 ```
-java -jar full-java-deobfuscation-<版本>.jar [选项] <输入> <输出>
+run-cli.cmd [选项] <输入> <输出>
+java -cp "<full-asm.jar>;<本 jar>" com.fulljdeobf.Main [选项] <输入> <输出>
 ```
+
+更新 full-asm = 替换其 jar；无需重建 full-java-deobfuscation。
 
 | 参数 | 含义 |
 |---|---|
@@ -212,16 +217,14 @@ java -jar full-java-deobfuscation-1.2.1.jar --lib libs/shared.jar app_obf.jar ap
 
 ## 构建
 
-需要 **JDK 8 或更高**（以 `--release 8` 构建以保兼容）与 Gradle。`full-asm` 通过
-Gradle 复合构建引入（`includeBuild('../full-asm')`），因此它必须作为同级目录检出：
+需要 **JDK 8 或更高**（以 `--release 8` 构建以保兼容）与 Gradle。`full-asm` 是**仅编译期**依赖，通过 Gradle 复合构建引入（`includeBuild('../full-asm')`），因此构建时它必须作为同级目录检出：
 
 ```
 git clone https://github.com/848488489-ff/full-asm.git ../full-asm
 gradle build
 ```
 
-产物：`build/libs/full-java-deobfuscation-<版本>.jar` —— 一个**胖 jar**，内置
-`full-asm`（主类 `com.fulljdeobf.Main`），可直接 `java -jar` 运行。
+产物：`build/libs/full-java-deobfuscation-<版本>.jar` —— 一个**瘦 jar**（主类 `com.fulljdeobf.Main`），**不内置** `full-asm`。运行时需把 full-asm jar 放入 classpath（见"使用"），或使用 `run-cli.cmd`。由于 full-asm 保持外接，更新 full-asm 只需替换其 jar——无需重建 full-java-deobfuscation。
 
 ## 已知限制
 

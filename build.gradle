@@ -10,7 +10,11 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.fullasm:full-asm'
+    // full-asm is a compile-time dependency only. It is NOT bundled into the
+    // fat jar: the runtime must provide it externally (java -cp or the
+    // launcher scripts), so updating full-asm never requires rebuilding this
+    // project. See FullAsmSupport / README for how the runtime locates it.
+    compileOnly 'com.fullasm:full-asm'
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -20,7 +24,8 @@ tasks.withType(JavaCompile).configureEach {
 
 jar {
     archiveBaseName = 'full-java-deobfuscation'
-    // Bundle full-asm (and any runtime deps) into a single executable fat jar.
+    // Bundle runtime deps (if any) into a single executable fat jar. full-asm
+    // is compileOnly so it is NOT on runtimeClasspath and stays external.
     from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     manifest {
