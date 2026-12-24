@@ -63,6 +63,8 @@ tasks.register<Jar>("fatJar") {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     manifest {
         attributes["Main-Class"] = "com.fulljdeobf.EntryKt"
+        attributes["Implementation-Title"] = "Full Java Deobfuscation"
+        attributes["Implementation-Version"] = project.version
     }
     from(sourceSets.main.get().output)
     dependsOn(configurations.runtimeClasspath)
