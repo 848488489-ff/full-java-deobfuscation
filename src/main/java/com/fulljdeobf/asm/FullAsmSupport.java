@@ -66,11 +66,17 @@ public final class FullAsmSupport {
             }
             File[] kids = dir.listFiles();
             if (kids != null) {
+                String best = null;
                 for (File k : kids) {
                     String n = k.getName().toLowerCase(java.util.Locale.ROOT);
                     if (k.isFile() && n.startsWith("full-asm") && n.endsWith(".jar")) {
-                        return k.getAbsolutePath();
+                        if (best == null || n.compareTo(best) > 0) {
+                            best = k.getName();
+                        }
                     }
+                }
+                if (best != null) {
+                    return new File(dir, best).getAbsolutePath();
                 }
             }
         }

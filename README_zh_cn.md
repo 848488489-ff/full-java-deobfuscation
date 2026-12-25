@@ -20,6 +20,12 @@
 字符串 / 常量 / 参数解密方法**，并**还原控制流混淆**——即字符串混淆壳真正在做
 的两件事——跨越类与调用点完成，而无需运行程序。
 
+在 v1.3 中，控制流还原升级为**指令级 CFG 抽象解释**（`CfgInterpreter`）：在基本块
+上做数据流分析、在汇合点取 meet、对循环做有限迭代并 widening，从而**逐条指令**地
+判定可达性、常量结果、恒真/恒假分支与常量 switch 键值——不再依赖任何混淆器特征
+签名。基于它实现了不透明谓词折叠、常量 switch 折叠、死代码/不可达块消除、跳转
+串接与算术恒等化简。
+
 它支持中英双语，提供**单个 fat jar**，同时运行 **CLI** 与 **Compose Desktop
 图形界面**（`--gui`），并且**默认用真 ASM 库**做最终字节码写回——ASM 从外部加载
 （不内置，jar 保持小巧），找不到时静默回退内置重写器。它**无强制运行时依赖**
@@ -37,6 +43,7 @@
 - [架构](#架构)
 - [构建](#构建)
 - [已知限制](#已知限制)
+- [独家深度分析](#独家深度分析)
 - [许可证](#许可证)
 
 ---
@@ -65,11 +72,42 @@
 - 整型 / 长整型 / 双精度常量折叠、算术化简，以及
   `new String(byte[], charset)` / `String(byte[])` 重建。
 
+**指令级解释与常量传播**
+
+- **CFG 抽象解释**（`vm/CfgInterpreter`）：以工作队列（worklist）在基本块上做
+  数据流分析，汇合点取 meet，循环做有限次迭代并 widening，得到**每条指令**的
+  抽象状态（验证类型 + 可选常量，合并为 `AbsVal`）。
+- **可达性**：每条指令是否可达，不可达块即死代码；**分支判定**：条件跳转是否
+  恒真 / 恒假、分支目标是否唯一；**常量结果**：指令产出的常量；**switch 键值**：
+  常量选择器。
+- 合并类型与验证类型在同一个抽象值中，因此汇合后的帧类型仍与旧
+  StackMapTable 一致（见下文）。
+
 **控制流反混淆**
 
-- 死代码消除与不可达分支剪枝。
-- 不透明谓词检测（条件可证为常量的分支）与分支折叠。
-- 修改代码上的栈映射（StackMap / frame）重新推导。
+- **不透明谓词折叠**：条件可证为恒真/恒假的分支改写为唯一可达边（先以
+  `POP`/`POP2` 消费操作数，再 `GOTO` 或落入下一条），因此操作数栈与验证器
+  期望完全一致。
+- **常量 switch 折叠**：`tableswitch`/`lookupswitch` 的选择器可证为常量时折叠为
+  到目标块的跳转（同样先消费选择器）。
+- **死代码 / 不可达块消除**：删除不可达基本块，并裁剪 StackMapTable 帧、行号、
+  局部变量表与异常表中引用已删除标签的条目；存活块的旧帧保留（旧帧是汇合类型，
+  剩下来的入边类型只会更具体，故依然有效），不进行全量帧重算。
+- **跳转串接（jump threading）**：跳向仅含 `GOTO` 的块时重定向到最终目标。
+- **冗余 `GOTO`/`NOP` 清理**：跳转到下一条指令的 `GOTO` 与无引用 `NOP` 移除。
+- 含 `JSR`/`RET` 的传统子例程方法跳过（分析无法可靠建模）。
+
+**算术化简**
+
+- **常量折叠**：二元/一元算术与比较指令的两个/一个操作数紧邻为常量压栈时，
+  整体替换为单个字面量（连同操作数指令一起移除，栈保持平衡）。
+- **恒等规则**：`x+0`、`x-0`、`x*1`、`x/1`、`x&0`/`x|0`/`x^0`、`x&-1`、
+  `x<<0`、`x%±1`、吸收律 `x*0`/`x&0`/`x|-1`。
+- **强度削减**：`x*2^n → x<<n`（含 long）、`x*-1 → ineg/lneg`。
+- **往返转换消除**：`i2l;l2i`、`i2d;d2i`、`ineg;ineg`、`lneg;lneg`、
+  重复窄化 `i2b;i2b` 等。
+- 浮点/双精度恒等式**刻意不做**（`-0.0`/`NaN` 下不精确）；所有重写保持操作数栈
+  验证类型不变，旧帧依然有效。
 
 **JVM 模拟**
 
@@ -118,13 +156,21 @@
    属性与字节码。
 2. **解释。** 流水线对 `<clinit>` 与静态解密方法运行模拟器，共享一个解释器与
    每次运行一份调用缓存。
-3. **折叠。** 观察到的结果被折叠进 IR：`getstatic` 解密的字段变成 `ldc`；参数为
-   常量的调用变成其结果；被解释的解密器返回值内联到其调用点。
-4. **剪枝。** 移除死代码与可证不可达的分支，并重新推导栈映射。
-5. **写出。** IR 未改动处按字节精确重写；改动处纠正长度并重映射常量池索引。
+3. **CFG 抽象解释。** 对每个方法构建基本块 CFG，用工作队列做数据流抽象解释
+   （汇合取 meet、循环有限迭代 + widening），得出逐指令可达性、常量结果、
+   恒真/恒假分支与常量 switch 键值。
+4. **折叠。** 观察到的结果被折叠进 IR：`getstatic` 解密的字段变成 `ldc`；参数为
+   常量的调用变成其结果；被解释的解密器返回值内联到其调用点；恒真/恒假分支与
+   常量 switch 改写为唯一可达边。
+5. **化简与剪枝。** 算术恒等化简与常量折叠（`x*2^n→x<<n`、`x*-1→ineg`、
+   往返转换消除等）；移除死代码、不可达块与冗余 `GOTO`/`NOP`；跳转串接。
+   存活块保留原 StackMapTable 帧（旧帧是汇合类型，仅裁剪已删除块的帧与引用
+   已删除标签的元数据），不进行全量帧重算。
+6. **写出。** IR 未改动处按字节精确重写；改动处纠正长度并重映射常量池索引。
 
 核心洞见：**解密例程只是字节码的一个函数**。运行它，明文就是解释的副作用——
-无需识别混淆器。
+无需识别混淆器。控制流混淆同理：**不透明谓词只是字节码上可证为常量的条件**——
+对每条指令做抽象解释，谓词自然显形。
 
 ## 处理的混淆器
 
@@ -159,29 +205,38 @@ java -cp "<full-asm.jar>;<本 jar>" com.fulljdeobf.Main [选项] <输入> <输�
 | `--dynamic` | 动态捕获静态值（可选开启，有风险，默认关闭） |
 | `--asm-lib <路径>` | 从 `<路径>` 使用真 ASM 库（默认：外部定位，不内置） |
 | `--lib <路径>` | 添加分析依赖（jar / 类目录 / class 文件，可重复，用于解释时解析方法与静态字段，不写入输出） |
-| `--transform <名称>` | 选择指定 transformer |
+| `--transform <名称>` | 选择 transformer：`strings` \| `flow` \| `arith` \| `all`（默认 `all`，可逗号/竖线组合，`none` 关闭全部） |
 | `--gui` | 启动 Compose Desktop 图形界面 |
 
 示例：
 
 ```
-# 解密 Zelix 混淆 jar 的字符串，中文输出
-java -jar full-java-deobfuscation-1.2.1.jar --lang chinese app_obf.jar app_clean.jar
+# 解密 Zelix 混淆 jar 的字符串与常量，中文输出（v1.3，默认全 transformer）
+java -jar full-java-deobfuscation-1.3.jar --lang chinese app_obf.jar app_clean.jar
+
+# 只做控制流反混淆（不透明谓词、不可达块、跳转串接）
+java -jar full-java-deobfuscation-1.3.jar --transform flow app_obf.jar app_clean.jar
+
+# 只做算术化简与常量折叠
+java -jar full-java-deobfuscation-1.3.jar --transform arith app_obf.jar app_clean.jar
+
+# 字符串 + 控制流组合
+java -jar full-java-deobfuscation-1.3.jar --transform strings,flow app_obf.jar app_clean.jar
 
 # 单个类文件
-java -jar full-java-deobfuscation-1.2.1.jar Foo.class Foo_clean.class
+java -jar full-java-deobfuscation-1.3.jar Foo.class Foo_clean.class
 
 # 一个 JNIC/Zelix 混合 .bin 载荷
-java -jar full-java-deobfuscation-1.2.1.jar payload.bin payload_clean.bin
+java -jar full-java-deobfuscation-1.3.jar payload.bin payload_clean.bin
 
 # 同时从 SourceFile 还原类名（可选开启）
-java -jar full-java-deobfuscation-1.2.1.jar --sourcefile-classes app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.3.jar --sourcefile-classes app_obf.jar app_clean.jar
 
 # 同时动态捕获静态值（有风险：运行目标的 <clinit>）
-java -jar full-java-deobfuscation-1.2.1.jar --dynamic app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.3.jar --dynamic app_obf.jar app_clean.jar
 
 # 添加分析依赖（解释器应解析的父类/库辅助类，如共享 jar 或类目录，不写入输出）
-java -jar full-java-deobfuscation-1.2.1.jar --lib libs/shared.jar app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.3.jar --lib libs/shared.jar app_obf.jar app_clean.jar
 ```
 
 ### GUI
@@ -196,14 +251,22 @@ java -jar full-java-deobfuscation-1.2.1.jar --lib libs/shared.jar app_obf.jar ap
 ┌─────────────────────────────────────────────────────────────┐
 │ com.fulljdeobf                                              │
 │  Main / Entry         CLI + Compose GUI (merged jar)         │
-│  Deobfuscator         流水线引擎（共享解释器、每次运行缓存） │
+│  Deobfuscator         流水线引擎（共享解释器、CFG 解释器、    │
+│                        每轮全类固定点，--transform 选择器）   │
 │  transform/           StringDecryptor —— 全局折叠           │
 │   StringDecryptor       · foldStatics   （跨类）             │
 │                         · foldCallSites （常量参数）         │
 │                         · foldMethodCalls（解释观察者）      │
+│  ControlFlowDeobfuscator  不透明谓词/常量 switch/不可达块    │
+│                          消除/跳转串接/冗余 GOTO·NOP         │
+│  ArithmeticSimplifier     常量折叠/恒等/强度削减/往返转换    │
 │  vm/Interpreter       静态 JVM 解释器                        │
 │    · jvmDelegate      反射原生语义（DES 等）                 │
 │    · CallObserver     方法级结果观察                         │
+│  vm/CfgInterpreter    指令级 CFG 抽象解释（worklist + meet + │
+│                       widening；逐指令可达/常量/分支/switch）│
+│  vm/AbsVal            抽象值格（验证类型 + 常量合并）        │
+│  vm/Cfg               基本块 CFG（标签/跳转/异常边/leader）  │
 │  vm/ConstEval         调用点参数常量追踪                     │
 │  vm/Value             抽象值格                               │
 ├─────────────────────────────────────────────────────────────┤
@@ -212,8 +275,10 @@ java -jar full-java-deobfuscation-1.2.1.jar --lib libs/shared.jar app_obf.jar ap
 └─────────────────────────────────────────────────────────────┘
 ```
 
-`Deobfuscator` 持有一个 `Interpreter`（带 `callCache`），使所有 transformer 共享
-一次 JVM 模拟会话，并将其贯穿 `StringDecryptor`。
+`Deobfuscator` 持有 `Interpreter`（带 `callCache`）与 `CfgInterpreter`（共享同一
+JVM 模拟会话），使所有 transformer 共享一次 JVM 模拟会话，并在**每类每轮**上
+反复运行三套 transformer 直至固定点——因为每个 transformer 都会为其它 transformer
+暴露新的常量代码。
 
 ## 构建
 
@@ -231,6 +296,11 @@ gradle build
 - **运行时局部参数调用点**：Zelix 的 `i.a(int,int,int)` 常以运行时局部变量调用
   （`lload_1; l2i`），因此那些特定调用点无法*静态*折叠；改由方法级解释覆盖
   `<clinit>` 驱动的情形。
+- **`jsr`/`ret` 传统子例程方法跳过**：CFG 抽象解释无法可靠建模旧式子例程，含
+  `JSR`/`RET` 的方法不做控制流变换（字符串折叠仍照常）。
+- **帧裁剪而非全量重算**：存活块保留原 StackMapTable 帧（旧帧是汇合类型，
+  剩下的入边类型只会更具体，故依然有效）；仅删除不可达块对应的帧并清理引用
+  已删除标签的行号/局部变量/异常表条目。
 - **重复的 `RuntimeInvisibleTypeAnnotations`**：极少数类携带重复的该属性；它们被
   原样保留并按原样重新写出。
 - **SourceFile 类名还原默认关闭**：只有显式传入 `--sourcefile-classes`（或勾选
@@ -238,6 +308,13 @@ gradle build
 - **乱码字符串不折叠**：折叠结果若大部分是控制字符，视为垃圾并留在原位。
 - 这是一个**静态**工具：它解密可证为常量的内容。真正依赖运行时输入的字符串会
   （正确地）留在原位。
+
+## 独家深度分析
+
+[独家 JAR 混淆深度分析（v1.3）](docs/jar-obfuscation-analysis.md) —— 对 Zelix
+KlassMaster 最新版「最高强度 + 排除字符串加密」混淆产物做逐项拆解，展示
+`CfgInterpreter` 的指令级解释如何在真实混淆上发现并折叠不透明谓词、不可达块、
+常量 switch 与算术壳，附可复现的命令与前后对比。
 
 ## 许可证
 

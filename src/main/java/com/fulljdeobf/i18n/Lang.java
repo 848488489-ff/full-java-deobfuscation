@@ -41,8 +41,8 @@ public final class Lang {
         MSG.put("opt.gui.jar", new String[]{
                 "the GUI is a separate jar: java -jar full-java-deobfuscation-gui-<v>.jar",
                 "图形界面是独立 jar：java -jar full-java-deobfuscation-gui-<v>.jar"});
-        MSG.put("opt.transform", new String[]{"  --transform strings|flow  select transformers (default: all)",
-                "  --transform strings|flow  选择 transformer（默认：全部）"});
+        MSG.put("opt.transform", new String[]{"  --transform strings|flow|arith|all  select transformers (default: all)",
+                "  --transform strings|flow|arith|all  选择 transformer（默认：全部）"});
         MSG.put("opt.sourcefile", new String[]{"  --sourcefile-classes     restore class names from SourceFile (opt-in)",
                 "  --sourcefile-classes     从 SourceFile 还原类名（可选开启）"});
         MSG.put("opt.dynamic", new String[]{"  --dynamic                capture static values by running the target (risky)",
@@ -62,6 +62,16 @@ public final class Lang {
         MSG.put("parsed", new String[]{"parsed ", "已解析 "});
         MSG.put("classes", new String[]{" classes", " 个类"});
         MSG.put("string.rewrites", new String[]{"string/constant rewrites: ", "字符串/常量重写："});
+        MSG.put("flow.rewrites", new String[]{"control-flow rewrites: ", "控制流重写："});
+        MSG.put("opaque.folded", new String[]{"opaque predicates folded: ", "不透明谓词折叠："});
+        MSG.put("switch.folded", new String[]{"constant switches folded: ", "常量 switch 折叠："});
+        MSG.put("dead.blocks", new String[]{"unreachable blocks removed: ", "不可达块移除："});
+        MSG.put("jumps.threaded", new String[]{"jumps threaded: ", "跳转串接："});
+        MSG.put("redundant.removed", new String[]{"redundant gotos/nops removed: ", "冗余 GOTO/NOP 移除："});
+        MSG.put("arith.rewrites", new String[]{"arithmetic rewrites: ", "算术重写："});
+        MSG.put("arith.folded", new String[]{"constants folded: ", "常量折叠："});
+        MSG.put("arith.algebraic", new String[]{"algebraic simplifications: ", "代数化简："});
+        MSG.put("classes.changed", new String[]{"classes changed: ", "发生变化的类："});
         MSG.put("sourcefile.applied", new String[]{"source-file attributes applied: ", "源文件属性已应用："});
         MSG.put("classes.renamed", new String[]{"classes renamed from SourceFile: ", "由 SourceFile 还原的类名："});
         MSG.put("dynamic.captured", new String[]{"dynamic static captures: ", "动态静态值捕获："});
@@ -90,7 +100,8 @@ public final class Lang {
     /** Build a Lang from a CLI/GUI flag. {@code null}, "auto", or unknown → AUTO. */
     public static Lang detect(String langFlag) {
         if (langFlag == null) {
-            return new Lang(Mode.AUTO);
+            // Default is English. `--lang chinese` / `--lang auto` opt out.
+            return new Lang(Mode.EN);
         }
         if (langFlag.equalsIgnoreCase("chinese")
                 || langFlag.equalsIgnoreCase("zh")

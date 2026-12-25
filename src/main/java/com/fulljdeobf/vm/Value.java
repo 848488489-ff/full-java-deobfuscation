@@ -56,6 +56,26 @@ public final class Value {
         return new Value(REF, 0, identity);
     }
 
+    /** Wrap a ConstantValue-attribute payload, or null if unsupported. */
+    public static Value fromConstant(Object c) {
+        if (c instanceof Integer) {
+            return of(((Integer) c).intValue());
+        }
+        if (c instanceof Long) {
+            return of(((Long) c).longValue());
+        }
+        if (c instanceof Float) {
+            return of(((Float) c).floatValue());
+        }
+        if (c instanceof Double) {
+            return of(((Double) c).doubleValue());
+        }
+        if (c instanceof String) {
+            return of((String) c);
+        }
+        return null;
+    }
+
     public boolean isNull() {
         return type == REF && ref == null;
     }

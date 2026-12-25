@@ -5,3 +5,6 @@ build/
 .idea/
 *.iml
 .vscode/
+# local obfuscation test artifacts
+obf-*.jar
+obf-*-clean.jar

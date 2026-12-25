@@ -24,6 +24,15 @@ bytecode at analysis time and models JDK native semantics. That lets it
 packers actually do — across classes and call sites, without running the
 program.
 
+In v1.3 the control-flow reversal is upgraded to **instruction-level CFG
+abstract interpretation** (`CfgInterpreter`): a worklist dataflow over basic
+blocks with a meet at join points, bounded loop iteration and widening, so it
+proves — per instruction — reachability, constant results, always/never
+branches and constant switch keys. No obfuscator signature is ever matched.
+On top of it sit opaque-predicate folding, constant-switch folding, dead /
+unreachable-block elimination, jump threading and arithmetic identity
+simplification.
+
 It is bilingual (English / Chinese), ships a **single fat jar** that runs both
 the **CLI** and a **Compose Desktop GUI** (`--gui`), and uses the **real ASM
 library** for the final bytecode write-back by default — loaded externally
@@ -44,6 +53,7 @@ under the **Unlicense**.
 - [Architecture](#architecture)
 - [Build](#build)
 - [Known limits](#known-limits)
+- [Exclusive analysis](#exclusive-analysis)
 - [License](#license)
 
 ---
@@ -79,12 +89,55 @@ JNIC, Allatori, and any packer that uses the same shape of "decrypt in
 - Integer / long / double constant folding, arithmetic simplification, and
   `new String(byte[], charset)` / `String(byte[])` reconstruction.
 
+**Instruction-level interpretation & constant propagation**
+
+- **CFG abstract interpretation** (`vm/CfgInterpreter`): a worklist dataflow
+  over basic blocks, meet at join points, bounded loop iteration + widening,
+  yielding a per-instruction abstract state (verification type + optional
+  constant, merged into one `AbsVal`).
+- **Reachability**: whether each instruction is reachable (unreachable blocks
+  are dead code); **branch outcomes**: always / never / unknown for conditional
+  jumps; **constant results** per instruction; **switch keys**: the constant
+  selector.
+- Types and constants live in the same abstract value, so the frames at join
+  points stay compatible with the original StackMapTable (see below).
+
 **Control-flow deobfuscation**
 
-- Dead-code elimination and unreachable-branch pruning.
-- Opaque-predicate detection (branches whose condition is provably constant)
-  with branch folding.
-- Stack-map / frame re-derivation on modified code.
+- **Opaque-predicate folding**: a branch whose condition is provably constant is
+  rewritten to the one edge it can take — the operands are first consumed with
+  `POP`/`POP2`, then a `GOTO` replaces an always-taken branch (or the code falls
+  through), so the operand stack matches exactly what the verifier expects.
+- **Constant-switch folding**: a `tableswitch`/`lookupswitch` with a provably
+  constant selector is folded to a jump to the selected target (selector
+  consumed first).
+- **Dead / unreachable-block elimination**: unreachable basic blocks are
+  removed and the StackMapTable frames, line numbers, local-variable tables and
+  exception-table entries that referenced the removed labels are pruned. The
+  surviving frames are kept as-is (they are merge types, and the remaining
+  incoming edges are only more specific, so they stay valid); no full frame
+  recomputation.
+- **Jump threading**: jumps to blocks containing only a `GOTO` are retargeted
+  to the final destination.
+- **Redundant `GOTO`/`NOP` removal**: a `GOTO` to the next instruction and
+  unreferenced `NOP`s are removed.
+- Methods with legacy `JSR`/`RET` subroutines are skipped (they cannot be
+  modelled soundly).
+
+**Arithmetic simplification**
+
+- **Constant folding**: a binary/unary arithmetic or comparison instruction
+  whose operand(s) come from immediately preceding constant pushes is replaced
+  by a single literal (the operand instructions are removed together with the
+  operation, keeping the operand stack balanced).
+- **Identities**: `x+0`, `x-0`, `x*1`, `x/1`, `x&0`/`x|0`/`x^0`, `x&-1`,
+  `x<<0`, `x%±1`, and the absorbing rules `x*0`/`x&0`/`x|-1`.
+- **Strength reduction**: `x*2^n → x<<n` (int and long), `x*-1 → ineg/lneg`.
+- **Round-trip elimination**: `i2l;l2i`, `i2d;d2i`, `ineg;ineg`, `lneg;lneg`,
+  duplicate narrowings `i2b;i2b`, etc.
+- Float/double identities are deliberately avoided (not exact around
+  `-0.0`/`NaN`); every rewrite keeps the operand-stack verification types
+  unchanged, so the existing frames stay valid.
 
 **JVM simulation**
 
@@ -144,17 +197,29 @@ JNIC, Allatori, and any packer that uses the same shape of "decrypt in
    (`ClassNode`), preserving constant pool, attributes, and bytecode.
 2. **Interpret.** The pipeline runs the simulator over `<clinit>` and static
    decryptor methods, sharing a single interpreter and a per-run call cache.
-3. **Fold.** The observed results are folded into the IR: `getstatic` of a
+3. **CFG abstract interpretation.** A basic-block CFG is built per method and a
+   worklist dataflow runs over it (meet at joins, bounded loop iteration +
+   widening) to derive per-instruction reachability, constant results,
+   always/never branches and constant switch keys.
+4. **Fold.** The observed results are folded into the IR: `getstatic` of a
    decrypted field becomes `ldc`; a call with constant arguments becomes its
-   result; an interpreted decryptor's return is inlined at its call sites.
-4. **Prune.** Dead code and provably-unreachable branches are removed and
-   stack maps are re-derived.
-5. **Write.** The IR is re-emitted byte-exactly where untouched; modified code
+   result; an interpreted decryptor's return is inlined at its call sites;
+   always/never branches and constant switches are rewritten to the one edge
+   they can take.
+5. **Simplify & prune.** Arithmetic identities and constant folding
+   (`x*2^n→x<<n`, `x*-1→ineg`, round-trips, …); dead code, unreachable blocks
+   and redundant `GOTO`/`NOP`s are removed; jumps are threaded. Surviving blocks
+   keep their original StackMapTable frames (only frames of removed blocks and
+   metadata referencing removed labels are pruned) — no full frame
+   recomputation.
+6. **Write.** The IR is re-emitted byte-exactly where untouched; modified code
    gets corrected lengths and re-mapped constant-pool indices.
 
 The core insight: **a decryption routine is just a function of the bytecode**.
 Run it, and the plaintext is a side effect of interpretation — no need to
-recognize the obfuscator.
+recognize the obfuscator. Control-flow obfuscation is the same: **an opaque
+predicate is just a condition provably constant on the bytecode** — abstractly
+interpret every instruction and the predicate shows itself.
 
 ## Obfuscators handled
 
@@ -193,30 +258,40 @@ needed.
 | `--dynamic` | Capture static values by running the target (opt-in, risky, default off) |
 | `--asm-lib <path>` | Use the real ASM library from `<path>` (default: locate externally, not bundled) |
 | `--lib <path>` | Add an analysis dependency (jar / class dir / class file; repeatable, used to resolve methods & statics during interpretation, never written to output) |
-| `--transform <name>` | Select a specific transformer |
+| `--transform <name>` | Select transformers: `strings` \| `flow` \| `arith` \| `all` (default `all`; comma/pipe combinations, `none` disables all) |
 | `--gui` | Launch the Compose Desktop GUI (from the merged jar) |
 
 Examples:
 
 ```
-# Decrypt strings in a Zelix-obfuscated jar, Chinese output
-java -jar full-java-deobfuscation-1.2.1.jar --lang chinese app_obf.jar app_clean.jar
+# Decrypt strings & constants in a Zelix-obfuscated jar, Chinese output
+# (v1.3, all transformers enabled by default)
+java -jar full-java-deobfuscation-1.3.jar --lang chinese app_obf.jar app_clean.jar
+
+# Control-flow deobfuscation only (opaque predicates, unreachable blocks, threading)
+java -jar full-java-deobfuscation-1.3.jar --transform flow app_obf.jar app_clean.jar
+
+# Arithmetic simplification & constant folding only
+java -jar full-java-deobfuscation-1.3.jar --transform arith app_obf.jar app_clean.jar
+
+# Strings + control flow combined
+java -jar full-java-deobfuscation-1.3.jar --transform strings,flow app_obf.jar app_clean.jar
 
 # A single class file
-java -jar full-java-deobfuscation-1.2.1.jar Foo.class Foo_clean.class
+java -jar full-java-deobfuscation-1.3.jar Foo.class Foo_clean.class
 
 # A JNIC/Zelix hybrid .bin payload
-java -jar full-java-deobfuscation-1.2.1.jar payload.bin payload_clean.bin
+java -jar full-java-deobfuscation-1.3.jar payload.bin payload_clean.bin
 
 # Also restore class names from the SourceFile attribute (opt-in)
-java -jar full-java-deobfuscation-1.2.1.jar --sourcefile-classes app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.3.jar --sourcefile-classes app_obf.jar app_clean.jar
 
 # Also capture statics dynamically (risky: runs the target's <clinit>)
-java -jar full-java-deobfuscation-1.2.1.jar --dynamic app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.3.jar --dynamic app_obf.jar app_clean.jar
 
 # Add an analysis dependency (a parent class / library helper the interpreter
 # should resolve, e.g. a shared jar or class dir) without writing it to output
-java -jar full-java-deobfuscation-1.2.1.jar --lib libs/shared.jar app_obf.jar app_clean.jar
+java -jar full-java-deobfuscation-1.3.jar --lib libs/shared.jar app_obf.jar app_clean.jar
 ```
 
 ### GUI
@@ -234,14 +309,26 @@ bilingual labels.
 │ com.fulljdeobf                                              │
 │  Main / Entry         CLI + Compose GUI (merged jar)         │
 │  Deobfuscator         pipeline engine (shared interpreter,  │
-│                       per-run call cache)                   │
+│                       CFG interpreter, per-class fixed      │
+│                       point, --transform selector)          │
 │  transform/           StringDecryptor — global folding      │
 │   StringDecryptor       · foldStatics  (cross-class)        │
 │                         · foldCallSites (constant args)     │
 │                         · foldMethodCalls (interp observer) │
+│  ControlFlowDeobfuscator  opaque predicates / constant      │
+│                          switches / unreachable blocks /    │
+│                          jump threading / redundant GOTO·NOP│
+│  ArithmeticSimplifier     constant folding / identities /   │
+│                          strength reduction / round-trips   │
 │  vm/Interpreter       static JVM interpreter                │
 │    · jvmDelegate      reflective native semantics (DES etc.)│
 │    · CallObserver     method-level result observation       │
+│  vm/CfgInterpreter    instruction-level CFG abstract        │
+│                       interpretation (worklist + meet +     │
+│                       widening; per-instruction reach/const/│
+│                       branch/switch)                        │
+│  vm/AbsVal            abstract value lattice (type+constant)│
+│  vm/Cfg               basic-block CFG (labels/jumps/except.)│
 │  vm/ConstEval         call-site argument constant tracking  │
 │  vm/Value             abstract value lattice                │
 ├─────────────────────────────────────────────────────────────┤
@@ -250,9 +337,10 @@ bilingual labels.
 └─────────────────────────────────────────────────────────────┘
 ```
 
-`Deobfuscator` holds a single `Interpreter` (with a `callCache`) so all
-transforms share one JVM-simulation session, and threads it through
-`StringDecryptor`.
+`Deobfuscator` holds a single `Interpreter` (with a `callCache`) and a
+`CfgInterpreter` sharing the same JVM-simulation session, so all transforms
+share one session, and runs the three transformers over every class until a
+fixed point — each one exposes new constant code to the others.
 
 ## Build
 
@@ -278,11 +366,27 @@ no rebuild of full-java-deobfuscation is required.
   called with runtime locals (`lload_1; l2i`), so those specific call sites
   cannot fold *statically*; method-level interpretation covers the
   `<clinit>`-driven cases instead.
+- **Legacy `jsr`/`ret` subroutines are skipped**: the CFG abstract interpreter
+  cannot model old-style subroutines soundly, so methods containing `JSR`/`RET`
+  are not control-flow transformed (string folding still applies).
+- **Frame pruning, not recomputation**: surviving blocks keep their original
+  StackMapTable frames (they are merge types; the remaining incoming edges are
+  only more specific, hence still valid); only frames of removed blocks and
+  line/local-variable/exception entries referencing removed labels are pruned.
 - **Duplicate `RuntimeInvisibleTypeAnnotations`**: a tiny number of classes
   carry duplicate such attributes; they are preserved verbatim and re-emitted
   as-is.
 - It is a **static** tool: it decrypts what is provably constant. Strings that
   genuinely depend on runtime input are left in place (correctly).
+
+## Exclusive analysis
+
+[Exclusive JAR obfuscation deep-dive (v1.3)](docs/jar-obfuscation-analysis.md) —
+an item-by-item breakdown of a Zelix KlassMaster "maximum strength + no string
+encryption" obfuscated output, showing how `CfgInterpreter`'s instruction-level
+interpretation finds and folds opaque predicates, unreachable blocks, constant
+switches and arithmetic shells on real obfuscated code, with reproducible
+commands and before/after numbers.
 
 ## License
 

@@ -144,6 +144,24 @@ public final class Interpreter {
         }
     }
 
+    /**
+     * Public evaluation entry used by the CFG interpreter ({@link CfgInterpreter}):
+     * evaluate a single invocation whose receiver / arguments are known
+     * constants, using the same JDK modeling, native-layer delegation and
+     * helper inlining as {@link #run}. Returns {@code null} when the result is
+     * not statically known.
+     */
+    public Value evaluateInvoke(int opcode, String owner, String name, String desc,
+                                Value recv, Value[] args) {
+        try {
+            AbstractInsnNode.MethodInsn mi = new AbstractInsnNode.MethodInsn(
+                    opcode, owner, name, desc, opcode == Opcodes.INVOKEINTERFACE);
+            return computeInvoke(mi, recv, args == null ? new Value[0] : args);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /** Inject an externally-observed static field value (dynamic capture). */
     public void injectStatic(String owner, String name, Value v) {
         Map<String, Value> m = staticValues.get(owner);

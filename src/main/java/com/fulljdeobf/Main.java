@@ -153,6 +153,7 @@ public final class Main {
 
         // ---- deobfuscate ----
         Deobfuscator d = new Deobfuscator(classes, libClasses, sourcefileClasses);
+        d.configureTransforms(transform);
         if (dynamic) {
             // Risky by design: runs the target's <clinit> in a subprocess to
             // capture real static values a static interpreter cannot reach.
@@ -163,6 +164,16 @@ public final class Main {
         }
         d.run();
         System.out.println(L.t("string.rewrites") + d.stringRewrites);
+        System.out.println(L.t("flow.rewrites") + d.flowRewrites);
+        System.out.println(L.t("opaque.folded") + d.opaqueFolded);
+        System.out.println(L.t("switch.folded") + d.switchFolded);
+        System.out.println(L.t("dead.blocks") + d.deadBlocks);
+        System.out.println(L.t("jumps.threaded") + d.jumpsThreaded);
+        System.out.println(L.t("redundant.removed") + d.redundantRemoved);
+        System.out.println(L.t("arith.rewrites") + d.arithRewrites);
+        System.out.println(L.t("arith.folded") + d.arithConstFolded);
+        System.out.println(L.t("arith.algebraic") + d.arithAlgebraic);
+        System.out.println(L.t("classes.changed") + d.rewrittenClasses);
         System.out.println(L.t("sourcefile.applied") + d.sourceFileApplied);
         if (sourcefileClasses) {
             System.out.println(L.t("classes.renamed") + d.classesRenamed);
