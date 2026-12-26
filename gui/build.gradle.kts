@@ -37,6 +37,10 @@ java {
 // toolchain provides JDK 27 while the bytecode stays compatible.
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(11)
+    // The main sources (../src/main/java) are UTF-8 encoded; without this the
+    // platform default (GBK on this machine) makes compilation fail on the
+    // non-ASCII comment characters.
+    options.encoding = "UTF-8"
 }
 
 sourceSets {

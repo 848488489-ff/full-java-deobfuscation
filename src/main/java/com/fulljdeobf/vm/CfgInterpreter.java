@@ -135,6 +135,8 @@ public final class CfgInterpreter {
 
     private final Resolver res;
     private final Interpreter interp;
+    /** The class currently being analysed (for indy bootstrap resolution). */
+    private ClassNode curClass;
     /** Arrays allocated during the current analysis (safe to model writes on). */
     private final java.util.IdentityHashMap<Interpreter.Arr, Boolean> ownedArrays =
             new java.util.IdentityHashMap<Interpreter.Arr, Boolean>();
@@ -338,6 +340,7 @@ public final class CfgInterpreter {
     public Analysis analyze(ClassNode cn, ClassNode.MethodNode m) {
         ownedArrays.clear();
         taintedArrays.clear();
+        curClass = cn;
         Cfg cfg = Cfg.build(m);
         if (cfg == null || cfg.entry == null) {
             return new Analysis(cfg, false, null);
@@ -1783,6 +1786,33 @@ public final class CfgInterpreter {
                 return AbsVal.string(sb.toString());
             }
             return AbsVal.ref("java/lang/String");
+        }
+        // Bootstrap constant folding: if all args are constant and the
+        // bootstrap builds a constant CallSite, fold to that constant.
+        if (interp != null) {
+            boolean allConst = true;
+            Value[] vargs = new Value[args.length];
+            for (int i = 0; i < args.length; i++) {
+                Value v = args[i] == null ? null : args[i].toValue();
+                if (v == null) {
+                    allConst = false;
+                    break;
+                }
+                vargs[i] = v;
+            }
+            if (allConst && curClass != null) {
+                try {
+                    Value r = interp.resolveIndy(curClass, id, vargs);
+                    if (r != null) {
+                        AbsVal av = AbsVal.fromValue(r);
+                        if (!ret.equals("V") && av.kind != AbsVal.TOP) {
+                            return av;
+                        }
+                    }
+                } catch (Throwable ignore) {
+                    // fall through to the typed unknown
+                }
+            }
         }
         return ret.equals("V") ? null : fromDesc(ret);
     }

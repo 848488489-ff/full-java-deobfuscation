@@ -75,6 +75,13 @@ public final class Lang {
         MSG.put("sourcefile.applied", new String[]{"source-file attributes applied: ", "源文件属性已应用："});
         MSG.put("classes.renamed", new String[]{"classes renamed from SourceFile: ", "由 SourceFile 还原的类名："});
         MSG.put("dynamic.captured", new String[]{"dynamic static captures: ", "动态静态值捕获："});
+        MSG.put("indy.captured", new String[]{"bootstrap captures: ", "引导捕获："});
+        MSG.put("indy.folded", new String[]{"invokedynamic folded: ", "动态调用折叠："});
+        MSG.put("indy.strings", new String[]{"  strings recovered: ", "  字符串恢复："});
+        MSG.put("indy.ints", new String[]{"  ints recovered: ", "  整数恢复："});
+        MSG.put("indy.longs", new String[]{"  longs recovered: ", "  长整数恢复："});
+        MSG.put("indy.arrays", new String[]{"  arrays recovered: ", "  数组恢复："});
+        MSG.put("indy.bootstrap", new String[]{"  bootstrap constants resolved: ", "  引导常量解析："});
         MSG.put("done", new String[]{"done", "完成"});
         MSG.put("no.input", new String[]{"no input given", "未提供输入"});
         MSG.put("bad.input", new String[]{"input not found: ", "输入不存在："});

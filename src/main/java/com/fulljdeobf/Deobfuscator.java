@@ -1,15 +1,18 @@
 package com.fulljdeobf;
 
+import com.fullasm.asm.AbstractInsnNode;
 import com.fullasm.classfile.ClassNode;
 import com.fulljdeobf.transform.ArithmeticSimplifier;
 import com.fulljdeobf.transform.ClassRestorer;
 import com.fulljdeobf.transform.ControlFlowDeobfuscator;
+import com.fulljdeobf.transform.IndyFolding;
 import com.fulljdeobf.transform.StringDecryptor;
 import com.fulljdeobf.vm.CfgInterpreter;
 import com.fulljdeobf.vm.ConstEval;
 import com.fulljdeobf.vm.Interpreter;
 import com.fulljdeobf.vm.Value;
 
+import java.io.File;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -64,7 +67,17 @@ public final class Deobfuscator {
     public int arithConstFolded;
     public int arithAlgebraic;
 
+    // invokedynamic folding statistics.
+    public int indyFolded;
+    public int indyStrings;
+    public int indyInts;
+    public int indyLongs;
+    public int indyArrays;
+    public int bootstrapResolved;
+
     private final Map<String, Value> callCache = new java.util.HashMap<String, Value>();
+    /** Constants captured by reflectively invoking the bootstrap (subprocess). */
+    private Map<String, Value> capturedIndy = new java.util.HashMap<String, Value>();
 
     public Deobfuscator(Map<String, ClassNode> classes) {
         this(classes, false);
@@ -93,6 +106,22 @@ public final class Deobfuscator {
                     return m;
                 }
                 return resolveIn(libClasses, owner, name, desc);
+            }
+        });
+        this.interp.setClassResolver(new Interpreter.ClassResolver() {
+            public ClassNode findClass(String internalName) {
+                ClassNode cn = classes.get(internalName);
+                if (cn != null) {
+                    return cn;
+                }
+                return libClasses == null ? null : libClasses.get(internalName);
+            }
+        });
+        this.interp.setIndyResolver(new Interpreter.IndyResolver() {
+            public Value resolve(ClassNode owner, AbstractInsnNode.InvokeDynamicInsn id,
+                                 Value[] args) {
+                // Engine-level fallback: decryptor matching + reflection capture.
+                return IndyFolding.engineResolve(owner, id, args, interp, classes, capturedIndy);
             }
         });
         this.eval = new ConstEval(new ConstEval.Statics() {
@@ -189,6 +218,7 @@ public final class Deobfuscator {
         }
         int[] flowStats = new int[ControlFlowDeobfuscator.STAT_COUNT];
         int[] arithStats = new int[ArithmeticSimplifier.STAT_COUNT];
+        int[] indyStats = new int[IndyFolding.STAT_COUNT];
         Set<String> changedClasses = new LinkedHashSet<String>();
         int strTotal = 0;
         final int MAX_ROUNDS = 8;
@@ -212,6 +242,21 @@ public final class Deobfuscator {
                     changedClasses.add(cn.thisName);
                 }
             }
+            // invokedynamic folding exposes new constants to the others (and
+            // vice versa), so run it as part of the same fixed-point loop.
+            if (doStrings) {
+                int indyRound = 0;
+                for (ClassNode cn : classes.values()) {
+                    int ic = IndyFolding.transform(cn, interp, eval, classes, capturedIndy, indyStats);
+                    if (ic > 0) {
+                        indyRound += ic;
+                        changedClasses.add(cn.thisName);
+                    }
+                }
+                if (indyRound > 0) {
+                    roundChanges += indyRound;
+                }
+            }
             if (roundChanges == 0) {
                 break;
             }
@@ -229,6 +274,12 @@ public final class Deobfuscator {
         arithRewrites = sum(arithStats);
         arithConstFolded = arithStats[ArithmeticSimplifier.CONST_FOLDED];
         arithAlgebraic = arithStats[ArithmeticSimplifier.ALGEBRAIC];
+        indyFolded = indyStats[IndyFolding.INDY_FOLDED];
+        indyStrings = indyStats[IndyFolding.INDY_STRINGS];
+        indyInts = indyStats[IndyFolding.INDY_INTS];
+        indyLongs = indyStats[IndyFolding.INDY_LONGS];
+        indyArrays = indyStats[IndyFolding.INDY_ARRAYS];
+        bootstrapResolved = capturedIndy.size();
     }
 
     private static int sum(int[] a) {
@@ -256,8 +307,48 @@ public final class Deobfuscator {
         }
     }
 
+    /**
+     * Inject constants captured by reflectively invoking the bootstrap of an
+     * {@code invokedynamic} (keyed by {@link
+     * com.fulljdeobf.transform.IndyFolding#siteKey}). Used by the reflection
+     * capture fallback path.
+     */
+    public void injectCapturedIndy(Map<String, Value> captured) {
+        if (captured == null) {
+            return;
+        }
+        this.capturedIndy.putAll(captured);
+    }
+
+    /**
+     * Run the reflection-capture fallback for every {@code invokedynamic} whose
+     * dynamic arguments are all constant, and inject the exact runtime
+     * constants. Best-effort: any failure leaves {@code capturedIndy} as-is.
+     * Call before {@link #run()}.
+     */
+    public void captureIndy(File jar, long timeoutMs) {
+        if (jar == null || !jar.exists()) {
+            return;
+        }
+        try {
+            java.util.List<com.fulljdeobf.dyn.BootstrapDump.Site> sites =
+                    com.fulljdeobf.transform.IndyFolding.collectSites(classes, eval);
+                        Map<String, Value> cap =
+                    com.fulljdeobf.dyn.BootstrapDump.capture(jar, sites, timeoutMs);
+                        injectCapturedIndy(cap);
+        } catch (Throwable t) {
+            t.printStackTrace();
+            // best-effort: never abort the pipeline
+        }
+    }
+
     /** The shared interpreter (for the Native layer / future transformers). */
     public Interpreter interpreter() {
         return interp;
+    }
+
+    /** Number of indy constants resolved by the reflection-capture fallback. */
+    public int capturedIndyCount() {
+        return capturedIndy.size();
     }
 }

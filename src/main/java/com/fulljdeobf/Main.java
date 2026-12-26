@@ -161,6 +161,11 @@ public final class Main {
                     com.fulljdeobf.dyn.DynamicDump.capture(in, 30000L);
             d.injectDynamic(dyn);
             System.out.println(L.t("dynamic.captured") + dyn.size());
+            // Reflection capture of invokedynamic constants: invokes the real
+            // bootstrap and CallSite target for every site whose dynamic
+            // arguments are constant, folding the exact runtime constant.
+            d.captureIndy(in, 30000L);
+            System.out.println(L.t("indy.captured") + d.capturedIndyCount());
         }
         d.run();
         System.out.println(L.t("string.rewrites") + d.stringRewrites);
@@ -173,6 +178,24 @@ public final class Main {
         System.out.println(L.t("arith.rewrites") + d.arithRewrites);
         System.out.println(L.t("arith.folded") + d.arithConstFolded);
         System.out.println(L.t("arith.algebraic") + d.arithAlgebraic);
+        if (d.indyFolded > 0) {
+            System.out.println(L.t("indy.folded") + d.indyFolded);
+            if (d.indyStrings > 0) {
+                System.out.println(L.t("indy.strings") + d.indyStrings);
+            }
+            if (d.indyInts > 0) {
+                System.out.println(L.t("indy.ints") + d.indyInts);
+            }
+            if (d.indyLongs > 0) {
+                System.out.println(L.t("indy.longs") + d.indyLongs);
+            }
+            if (d.indyArrays > 0) {
+                System.out.println(L.t("indy.arrays") + d.indyArrays);
+            }
+        }
+        if (d.bootstrapResolved > 0) {
+            System.out.println(L.t("indy.bootstrap") + d.bootstrapResolved);
+        }
         System.out.println(L.t("classes.changed") + d.rewrittenClasses);
         System.out.println(L.t("sourcefile.applied") + d.sourceFileApplied);
         if (sourcefileClasses) {

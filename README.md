@@ -33,13 +33,23 @@ On top of it sit opaque-predicate folding, constant-switch folding, dead /
 unreachable-block elimination, jump threading and arithmetic identity
 simplification.
 
-It is bilingual (English / Chinese), ships a **single fat jar** that runs both
-the **CLI** and a **Compose Desktop GUI** (`--gui`), and uses the **real ASM
-library** for the final bytecode write-back by default — loaded externally
-(not bundled, so the jar stays small), with a silent fallback to the bundled
-rewriter. It has **no mandatory runtime dependencies** (JDK plus the bundled
-`full-asm`), targets Java 8 bytecode, and is released to the public domain
-under the **Unlicense**.
+In v1.4 static evaluation is extended to **`invokedynamic` call sites**: the
+interpreter models ZKM's `MutableCallSite` bootstrap handler, resolves the
+`MethodHandle` target it produces (through `asSpreader` / `dropArguments` /
+`explicitCastArguments` adapters) and evaluates the call **purely statically**.
+That folds the reference / parameter / reflection `indy` encryption of Zelix
+KlassMaster 27 at maximum strength — no `--dynamic` subprocess, no obfuscator
+signature, no hard-coded decryptor names — while preserving the side effects of
+void-returning setter gates (e.g. a field filled inside `<clinit>`), so the
+resolved string / int / long / reference / `Class` constants are written back
+and the surrounding code decrypts.
+
+It is bilingual (English / Chinese), ships a **single jar** that runs both the
+**CLI** and a **Compose Desktop GUI** (`--gui`). The `full-asm` IR library is
+**not bundled** (the runtime locates it externally — see Usage), and the final
+bytecode is written back with the **real ObjectWeb ASM library** when one is
+found, falling back to full-asm's own rewriter. It targets Java 8 bytecode and
+is released to the public domain under the **Unlicense**.
 
 ---
 
@@ -53,7 +63,7 @@ under the **Unlicense**.
 - [Architecture](#architecture)
 - [Build](#build)
 - [Known limits](#known-limits)
-- [Exclusive analysis](#exclusive-analysis)
+- [In-depth analysis](#in-depth-analysis)
 - [License](#license)
 
 ---
@@ -163,12 +173,12 @@ JNIC, Allatori, and any packer that uses the same shape of "decrypt in
 **Real-ASM write-back (default, external)**
 
 - The final bytecode is rewritten with the **real ObjectWeb ASM library**
-  (`ClassReader` → `ClassWriter`), which is more battle-tested than the bundled
-  rewriter, so the output is in the standard, stable form.
+  (`ClassReader` → `ClassWriter`), which is more battle-tested than full-asm's
+  own rewriter, so the output is in the standard, stable form.
 - ASM is **not bundled** (it would triple the jar size): it is loaded from an
   external jar — `--asm-lib <path>`, the `ASM_LIB` env var, an `asm-*.jar` on
   the classpath or in the current directory, or the toolbox copy. If none is
-  found the bundled rewriter is used silently.
+  found, full-asm's own rewriter is used silently.
 
 **Class-name restoration (opt-in)**
 
@@ -266,38 +276,38 @@ Examples:
 ```
 # Decrypt strings & constants in a Zelix-obfuscated jar, Chinese output
 # (v1.3, all transformers enabled by default)
-java -jar full-java-deobfuscation-1.3.jar --lang chinese app_obf.jar app_clean.jar
+run-cli.cmd --lang chinese app_obf.jar app_clean.jar
 
 # Control-flow deobfuscation only (opaque predicates, unreachable blocks, threading)
-java -jar full-java-deobfuscation-1.3.jar --transform flow app_obf.jar app_clean.jar
+run-cli.cmd --transform flow app_obf.jar app_clean.jar
 
 # Arithmetic simplification & constant folding only
-java -jar full-java-deobfuscation-1.3.jar --transform arith app_obf.jar app_clean.jar
+run-cli.cmd --transform arith app_obf.jar app_clean.jar
 
 # Strings + control flow combined
-java -jar full-java-deobfuscation-1.3.jar --transform strings,flow app_obf.jar app_clean.jar
+run-cli.cmd --transform strings,flow app_obf.jar app_clean.jar
 
 # A single class file
-java -jar full-java-deobfuscation-1.3.jar Foo.class Foo_clean.class
+run-cli.cmd Foo.class Foo_clean.class
 
 # A JNIC/Zelix hybrid .bin payload
-java -jar full-java-deobfuscation-1.3.jar payload.bin payload_clean.bin
+run-cli.cmd payload.bin payload_clean.bin
 
 # Also restore class names from the SourceFile attribute (opt-in)
-java -jar full-java-deobfuscation-1.3.jar --sourcefile-classes app_obf.jar app_clean.jar
+run-cli.cmd --sourcefile-classes app_obf.jar app_clean.jar
 
 # Also capture statics dynamically (risky: runs the target's <clinit>)
-java -jar full-java-deobfuscation-1.3.jar --dynamic app_obf.jar app_clean.jar
+run-cli.cmd --dynamic app_obf.jar app_clean.jar
 
 # Add an analysis dependency (a parent class / library helper the interpreter
 # should resolve, e.g. a shared jar or class dir) without writing it to output
-java -jar full-java-deobfuscation-1.3.jar --lib libs/shared.jar app_obf.jar app_clean.jar
+run-cli.cmd --lib libs/shared.jar app_obf.jar app_clean.jar
 ```
 
 ### GUI
 
-`java -jar full-java-deobfuscation-<version>.jar --gui` opens the same Compose
-Desktop window from the **single fat jar** (CLI + GUI together): an
+`run-cli.cmd --gui` opens the same Compose Desktop window from the **single
+jar** (CLI + GUI together, full-asm still provided externally as above): an
 input/output picker, a language selector, opt-in "restore class names from
 SourceFile" and "capture statics dynamically" checkboxes, a status bar, and
 bilingual labels.
@@ -332,7 +342,7 @@ bilingual labels.
 │  vm/ConstEval         call-site argument constant tracking  │
 │  vm/Value             abstract value lattice                │
 ├─────────────────────────────────────────────────────────────┤
-│ com.fullasm  (bundled, Unlicense)                           │
+│ com.fullasm  (external, Unlicense — provided at runtime)      │
 │  ClassParser / ClassWriter / ClassNode — byte-exact IR      │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -379,9 +389,9 @@ no rebuild of full-java-deobfuscation is required.
 - It is a **static** tool: it decrypts what is provably constant. Strings that
   genuinely depend on runtime input are left in place (correctly).
 
-## Exclusive analysis
+## In-depth analysis
 
-[Exclusive JAR obfuscation deep-dive (v1.3)](docs/jar-obfuscation-analysis.md) —
+[In-depth JAR obfuscation deep-dive (v1.3)](docs/jar-obfuscation-analysis.md) —
 an item-by-item breakdown of a Zelix KlassMaster "maximum strength + no string
 encryption" obfuscated output, showing how `CfgInterpreter`'s instruction-level
 interpretation finds and folds opaque predicates, unreachable blocks, constant

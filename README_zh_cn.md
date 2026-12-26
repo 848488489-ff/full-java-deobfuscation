@@ -26,10 +26,18 @@
 签名。基于它实现了不透明谓词折叠、常量 switch 折叠、死代码/不可达块消除、跳转
 串接与算术恒等化简。
 
-它支持中英双语，提供**单个 fat jar**，同时运行 **CLI** 与 **Compose Desktop
-图形界面**（`--gui`），并且**默认用真 ASM 库**做最终字节码写回——ASM 从外部加载
-（不内置，jar 保持小巧），找不到时静默回退内置重写器。它**无强制运行时依赖**
-（JDK 加上内置的 `full-asm`），面向 Java 8 字节码，并以 **Unlicense** 贡献至公有领域。
+在 v1.4 中，静态求值扩展至 **`invokedynamic` 调用点**：解释器建模 ZKM 的
+`MutableCallSite` bootstrap handler，解析其产出的 `MethodHandle` 目标（穿过
+`asSpreader` / `dropArguments` / `explicitCastArguments` 适配器），**纯静态**求值
+该调用——从而折叠 Zelix KlassMaster 27 最高强度下的引用 / 参数 / 反射 indy
+加密：不启动 `--dynamic` 子进程、不匹配混淆器签名、不硬编码解密器名，同时保留
+void 返回 setter 门（如 `<clinit>` 内写字段）的副作用，使解析出的字符串 / 整数 /
+长整型 / 引用 / `Class` 常量写回、周围代码随之解密。
+
+它支持中英双语，提供**单个 jar**，同时运行 **CLI** 与 **Compose Desktop
+图形界面**（`--gui`）。`full-asm` IR 库**不内置**（运行时在外部定位，见「用法」），
+最终字节码写回在找到真 **ObjectWeb ASM** 库时使用它，否则回退到 full-asm 自带
+重写器。它面向 Java 8 字节码，并以 **Unlicense** 贡献至公有领域。
 
 ---
 
@@ -43,7 +51,7 @@
 - [架构](#架构)
 - [构建](#构建)
 - [已知限制](#已知限制)
-- [独家深度分析](#独家深度分析)
+- [深度分析](#深度分析)
 - [许可证](#许可证)
 
 ---
@@ -128,10 +136,10 @@
 **真 ASM 写回（默认，外部）**
 
 - 最终字节码用**真 ObjectWeb ASM 库**（`ClassReader` → `ClassWriter`）重写，
-  它比内置重写器更经实战检验，因此产物为标准、稳定的形态。
+  它比 full-asm 自带重写器更经实战检验，因此产物为标准、稳定的形态。
 - ASM **不内置**（否则 jar 体积翻三倍）：从外部 jar 加载——`--asm-lib <路径>`、
   `ASM_LIB` 环境变量、classpath 或当前目录的 `asm-*.jar`、或工具箱副本。找不到时
-  静默回退内置重写器。
+  静默回退到 full-asm 自带重写器。
 
 **类名还原（可选开启）**
 
@@ -211,38 +219,38 @@ java -cp "<full-asm.jar>;<本 jar>" com.fulljdeobf.Main [选项] <输入> <输�
 示例：
 
 ```
-# 解密 Zelix 混淆 jar 的字符串与常量，中文输出（v1.3，默认全 transformer）
-java -jar full-java-deobfuscation-1.3.jar --lang chinese app_obf.jar app_clean.jar
+# 解密 Zelix 混淆 jar 的字符串与常量，中文输出（v1.4，默认全 transformer）
+run-cli.cmd --lang chinese app_obf.jar app_clean.jar
 
 # 只做控制流反混淆（不透明谓词、不可达块、跳转串接）
-java -jar full-java-deobfuscation-1.3.jar --transform flow app_obf.jar app_clean.jar
+run-cli.cmd --transform flow app_obf.jar app_clean.jar
 
 # 只做算术化简与常量折叠
-java -jar full-java-deobfuscation-1.3.jar --transform arith app_obf.jar app_clean.jar
+run-cli.cmd --transform arith app_obf.jar app_clean.jar
 
 # 字符串 + 控制流组合
-java -jar full-java-deobfuscation-1.3.jar --transform strings,flow app_obf.jar app_clean.jar
+run-cli.cmd --transform strings,flow app_obf.jar app_clean.jar
 
 # 单个类文件
-java -jar full-java-deobfuscation-1.3.jar Foo.class Foo_clean.class
+run-cli.cmd Foo.class Foo_clean.class
 
 # 一个 JNIC/Zelix 混合 .bin 载荷
-java -jar full-java-deobfuscation-1.3.jar payload.bin payload_clean.bin
+run-cli.cmd payload.bin payload_clean.bin
 
 # 同时从 SourceFile 还原类名（可选开启）
-java -jar full-java-deobfuscation-1.3.jar --sourcefile-classes app_obf.jar app_clean.jar
+run-cli.cmd --sourcefile-classes app_obf.jar app_clean.jar
 
 # 同时动态捕获静态值（有风险：运行目标的 <clinit>）
-java -jar full-java-deobfuscation-1.3.jar --dynamic app_obf.jar app_clean.jar
+run-cli.cmd --dynamic app_obf.jar app_clean.jar
 
 # 添加分析依赖（解释器应解析的父类/库辅助类，如共享 jar 或类目录，不写入输出）
-java -jar full-java-deobfuscation-1.3.jar --lib libs/shared.jar app_obf.jar app_clean.jar
+run-cli.cmd --lib libs/shared.jar app_obf.jar app_clean.jar
 ```
 
 ### GUI
 
-`java -jar full-java-deobfuscation-<版本>.jar --gui` 从**单个 fat jar**（CLI + GUI
-合一）打开同一个 Compose Desktop 窗口：输入/输出选择器、语言选择器、
+`run-cli.cmd --gui` 从**单个 jar**（CLI + GUI 合一，full-asm 仍按上文外接）打开
+同一个 Compose Desktop 窗口：输入/输出选择器、语言选择器、
 "从 SourceFile 还原类名"与"动态捕获静态值"两个可选复选框、状态栏与双语标签。
 
 ## 架构
@@ -270,7 +278,7 @@ java -jar full-java-deobfuscation-1.3.jar --lib libs/shared.jar app_obf.jar app_
 │  vm/ConstEval         调用点参数常量追踪                     │
 │  vm/Value             抽象值格                               │
 ├─────────────────────────────────────────────────────────────┤
-│ com.fullasm  （内置，Unlicense）                             │
+│ com.fullasm  （外接，Unlicense —— 运行时提供）                │
 │  ClassParser / ClassWriter / ClassNode —— 字节精确 IR        │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -309,9 +317,9 @@ gradle build
 - 这是一个**静态**工具：它解密可证为常量的内容。真正依赖运行时输入的字符串会
   （正确地）留在原位。
 
-## 独家深度分析
+## 深度分析
 
-[独家 JAR 混淆深度分析（v1.3）](docs/jar-obfuscation-analysis.md) —— 对 Zelix
+[JAR 混淆深度分析（v1.4）](docs/jar-obfuscation-analysis.md) —— 对 Zelix
 KlassMaster 最新版「最高强度 + 排除字符串加密」混淆产物做逐项拆解，展示
 `CfgInterpreter` 的指令级解释如何在真实混淆上发现并折叠不透明谓词、不可达块、
 常量 switch 与算术壳，附可复现的命令与前后对比。
